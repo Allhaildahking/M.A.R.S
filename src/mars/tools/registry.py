@@ -38,7 +38,11 @@ class ToolRegistry:
         *,
         allowed_permissions: set[ToolPermission] | None = None,
     ) -> ToolResult:
-        tool = self.get(name)
+        tool = self._tools.get(name)
+        if tool is None:
+            # Model-requested tool names are untrusted input; report the problem
+            # back to the reasoning loop instead of failing the whole request.
+            return ToolResult(success=False, error=f"Unknown tool: {name}")
         required = tool.spec.permission
         allowed = allowed_permissions or set()
         if required not in allowed:
