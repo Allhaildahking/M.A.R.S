@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 export const runtime = "nodejs";
 
 export async function GET() {
-  const apiUrl = process.env.MARS_API_URL;
+  const apiUrl = process.env.MARS_BACKEND_INTERNAL_URL;
   if (!apiUrl) {
     return NextResponse.json(
       { status: "disconnected", service: "mars-api" },
