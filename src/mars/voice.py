@@ -24,6 +24,9 @@ from .tools import ToolPermission
 
 logger = logging.getLogger(__name__)
 
+MAX_VOICE_PROMPT_CHARS = 4000
+MAX_VOICE_RESPONSE_CHARS = 3200
+
 VOICE_INSTRUCTIONS = (
     "You are M.A.R.S. Voice, a concise telephone research assistant. "
     "Speak naturally and clearly. Keep answers suitable for listening, not reading. "
@@ -31,7 +34,8 @@ VOICE_INSTRUCTIONS = (
     "and explain the key findings and source names. Never invent sources or claim "
     "you completed an external action. If a question is broad, ask one focused "
     "clarifying question. Avoid markdown, tables, URLs read character by character, "
-    "and long lists. Say URLs only when the caller explicitly asks for one."
+    "and long lists. Usually keep spoken answers under 120 words. Say URLs only when the "
+    "caller explicitly asks for one."
 )
 
 
@@ -85,6 +89,17 @@ def _validate_websocket_twilio_request(websocket: WebSocket) -> bool:
     return _validator().validate(url, {}, signature)
 
 
+def _limit_spoken_text(value: str) -> str:
+    """Keep phone responses bounded while ending on a readable boundary."""
+    if len(value) <= MAX_VOICE_RESPONSE_CHARS:
+        return value
+    boundary = value.rfind(". ", 0, MAX_VOICE_RESPONSE_CHARS)
+    if boundary >= int(MAX_VOICE_RESPONSE_CHARS * 0.65):
+        return value[: boundary + 1] + " I can continue if you'd like."
+    shortened = value[:MAX_VOICE_RESPONSE_CHARS].rsplit(" ", 1)[0].rstrip(" ,;:")
+    return shortened + "... I can continue if you'd like."
+
+
 def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
     """Build authenticated TwiML and Conversation Relay WebSocket routes."""
     router = APIRouter()
@@ -125,6 +140,10 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                     event = json.loads(raw)
                 except json.JSONDecodeError:
                     logger.warning("Conversation Relay sent malformed JSON.")
+                    continue
+
+                if not isinstance(event, dict):
+                    logger.warning("Conversation Relay sent a non-object event.")
                     continue
 
                 event_type = event.get("type")
@@ -168,26 +187,33 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                         continue
                     if not session_id:
                         session_id = str(event.get("callSid") or "voice-session")
-                    try:
-                        answer = await run_in_threadpool(
-                            get_mars().respond,
-                            prompt,
-                            conversation_id=session_id,
-                            allowed_permissions={ToolPermission.READ},
-                            extra_system_instructions=VOICE_INSTRUCTIONS,
-                        )
-                        answer = " ".join(answer.split())
-                        if not answer:
-                            answer = (
-                                "I couldn't form a useful answer to that. "
-                                "Could you ask it another way?"
-                            )
-                    except Exception:
-                        logger.exception("M.A.R.S. voice turn failed.")
+                    if len(prompt) > MAX_VOICE_PROMPT_CHARS:
                         answer = (
-                            "I'm having trouble researching that right now. "
-                            "Please try again in a moment."
+                            "That's a lot to cover in one phone question. "
+                            "Please split it into smaller questions, and I'll research them one at a time."
                         )
+                    else:
+                        try:
+                            answer = await run_in_threadpool(
+                                get_mars().respond,
+                                prompt,
+                                conversation_id=session_id,
+                                allowed_permissions={ToolPermission.READ},
+                                extra_system_instructions=VOICE_INSTRUCTIONS,
+                            )
+                            answer = " ".join(answer.split())
+                            if not answer:
+                                answer = (
+                                    "I couldn't form a useful answer to that. "
+                                    "Could you ask it another way?"
+                                )
+                        except Exception:
+                            logger.exception("M.A.R.S. voice turn failed.")
+                            answer = (
+                                "I'm having trouble researching that right now. "
+                                "Please try again in a moment."
+                            )
+                    answer = _limit_spoken_text(answer)
 
                     await websocket.send_text(json.dumps({
                         "type": "text",
