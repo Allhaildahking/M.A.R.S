@@ -1,4 +1,6 @@
+import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 from twilio.request_validator import RequestValidator
 
 from mars.api import create_app
@@ -104,9 +106,9 @@ def test_conversation_relay_websocket_rejects_invalid_signature(monkeypatch) -> 
     monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://voice.example.test")
     client = TestClient(create_app(mars=Mars(provider=EchoProvider())))
 
-    with client.websocket_connect(
-        "/voice/ws",
-        headers={"X-Twilio-Signature": "not-a-valid-signature"},
-    ) as websocket:
-        # The server closes the socket before accepting application messages.
-        assert websocket is not None
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(
+            "/voice/ws",
+            headers={"X-Twilio-Signature": "not-a-valid-signature"},
+        ):
+            pass
