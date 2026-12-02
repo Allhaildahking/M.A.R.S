@@ -19,6 +19,7 @@ from .core import Mars
 from .providers import GeminiProvider
 from .tools import ToolPermission, ToolRegistry, register_web_research_tools
 from .voice import build_voice_router
+from .voice_status import build_voice_status_router
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +119,7 @@ def create_app(*, mars: Mars | None = None, api_token: str | None = None) -> Fas
         return ChatResponse(answer=answer, conversation_id=payload.conversation_id)
 
     app.include_router(build_voice_router(get_engine))
+    app.include_router(build_voice_status_router())
     return app
 
 
