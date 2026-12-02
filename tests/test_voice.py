@@ -196,4 +196,5 @@ def test_voice_gateway_rejects_oversized_caller_prompt(monkeypatch) -> None:
         reply = websocket.receive_json()
 
     assert "split it into smaller questions" in reply["token"]
-    assert engine.conversations.get("long-prompt-session").messages == []
+    with pytest.raises(KeyError, match="Unknown conversation"):
+        engine.conversations.get("long-prompt-session")
