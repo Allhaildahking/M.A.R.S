@@ -57,4 +57,30 @@ def test_conversation_relay_websocket_answers_final_prompt(monkeypatch) -> None:
 
     assert reply["type"] == "text"
     assert reply["last"] is True
+    assert reply["interruptible"] is True
     assert "What is MARS?" in reply["token"]
+
+
+def test_interrupt_removes_unheard_assistant_turn(monkeypatch) -> None:
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "test-twilio-token")
+    monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://voice.example.test")
+    engine = Mars(provider=EchoProvider())
+    client = TestClient(create_app(mars=engine))
+    headers = signed_headers("wss://voice.example.test/voice/ws")
+
+    with client.websocket_connect("/voice/ws", headers=headers) as websocket:
+        websocket.send_json({"type": "setup", "sessionId": "interrupted-session"})
+        websocket.send_json({
+            "type": "prompt",
+            "voicePrompt": "Tell me something.",
+            "last": True,
+        })
+        websocket.receive_json()
+        websocket.send_json({
+            "type": "interrupt",
+            "utteranceUntilInterrupt": "MARS received",
+            "durationUntilInterruptMs": 250,
+        })
+
+    history = engine.conversations.get("interrupted-session").messages
+    assert [message.role for message in history] == ["user"]
