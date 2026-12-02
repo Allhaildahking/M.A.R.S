@@ -120,7 +120,10 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                     if not session_id:
                         await websocket.send_text(json.dumps({
                             "type": "text",
-                            "token": "I'm sorry, I couldn't establish this call session. Please call again.",
+                            "token": (
+                                "I'm sorry, I couldn't establish this call session. "
+                                "Please call again."
+                            ),
                             "last": True,
                         }))
                     logger.info(
@@ -134,7 +137,10 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                     if session_id:
                         try:
                             conversation = get_mars().conversations.get(session_id)
-                            if conversation.messages and conversation.messages[-1].role == "assistant":
+                            if (
+                                conversation.messages
+                                and conversation.messages[-1].role == "assistant"
+                            ):
                                 conversation.messages.pop()
                         except KeyError:
                             logger.info("No stored conversation found for interrupted call.")
@@ -159,10 +165,16 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                         )
                         answer = " ".join(answer.split())
                         if not answer:
-                            answer = "I couldn't form a useful answer to that. Could you ask it another way?"
+                            answer = (
+                                "I couldn't form a useful answer to that. "
+                                "Could you ask it another way?"
+                            )
                     except Exception:
                         logger.exception("M.A.R.S. voice turn failed.")
-                        answer = "I'm having trouble researching that right now. Please try again in a moment."
+                        answer = (
+                            "I'm having trouble researching that right now. "
+                            "Please try again in a moment."
+                        )
 
                     await websocket.send_text(json.dumps({
                         "type": "text",
@@ -173,7 +185,10 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                     continue
 
                 if event_type == "error":
-                    logger.warning("Conversation Relay reported an error: %s", event.get("description", ""))
+                    logger.warning(
+                        "Conversation Relay reported an error: %s",
+                        event.get("description", ""),
+                    )
                     continue
 
         except WebSocketDisconnect:
