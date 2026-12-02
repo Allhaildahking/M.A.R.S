@@ -12,6 +12,7 @@ import logging
 import os
 from collections.abc import Callable
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
+from xml.sax.saxutils import quoteattr
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
@@ -36,10 +37,22 @@ VOICE_INSTRUCTIONS = (
 
 def _public_base_url() -> str:
     value = os.getenv("MARS_PUBLIC_BASE_URL", "").strip().rstrip("/")
-    if not value.startswith("https://"):
+    parts = urlsplit(value)
+    if (
+        parts.scheme != "https"
+        or not parts.netloc
+        or parts.username is not None
+        or parts.password is not None
+        or parts.path
+        or parts.query
+        or parts.fragment
+    ):
         raise HTTPException(
             status_code=503,
-            detail="Voice service is not configured with MARS_PUBLIC_BASE_URL.",
+            detail=(
+                "MARS_PUBLIC_BASE_URL must be an HTTPS origin only, "
+                "for example https://mars-voice.example.com."
+            ),
         )
     return value
 
@@ -86,8 +99,8 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
         twiml = (
             '<?xml version="1.0" encoding="UTF-8"?>'
             "<Response><Connect>"
-            f'<ConversationRelay url="{websocket_url}" '
-            f'welcomeGreeting="{greeting}" language="en-US" '
+            f"<ConversationRelay url={quoteattr(websocket_url)} "
+            f"welcomeGreeting={quoteattr(greeting)} language=\"en-US\" "
             'interruptible="speech" applicationReconnect="true" />'
             "</Connect></Response>"
         )
