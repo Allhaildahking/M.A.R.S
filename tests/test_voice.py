@@ -83,9 +83,15 @@ def test_interrupt_removes_unheard_assistant_turn(monkeypatch) -> None:
             "utteranceUntilInterrupt": "MARS received",
             "durationUntilInterruptMs": 250,
         })
+        websocket.send_json({
+            "type": "prompt",
+            "voicePrompt": "Continue.",
+            "last": True,
+        })
+        websocket.receive_json()
 
     history = engine.conversations.get("interrupted-session").messages
-    assert [message.role for message in history] == ["user"]
+    assert [message.role for message in history] == ["user", "user", "assistant"]
 
 
 def test_incoming_call_rejects_non_origin_public_url(monkeypatch) -> None:
@@ -112,3 +118,37 @@ def test_conversation_relay_websocket_rejects_invalid_signature(monkeypatch) -> 
             headers={"X-Twilio-Signature": "not-a-valid-signature"},
         ):
             pass
+
+
+
+def test_incoming_call_fails_closed_when_auth_token_is_missing(monkeypatch) -> None:
+    monkeypatch.delenv("TWILIO_AUTH_TOKEN", raising=False)
+    monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://voice.example.test")
+    client = TestClient(create_app(mars=Mars(provider=EchoProvider())))
+
+    response = client.post("/voice/incoming")
+
+    assert response.status_code == 503
+
+
+def test_conversation_relay_ignores_non_final_prompts(monkeypatch) -> None:
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "test-twilio-token")
+    monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://voice.example.test")
+    client = TestClient(create_app(mars=Mars(provider=EchoProvider())))
+    headers = signed_headers("wss://voice.example.test/voice/ws")
+
+    with client.websocket_connect("/voice/ws", headers=headers) as websocket:
+        websocket.send_json({"type": "setup", "sessionId": "partial-prompt-session"})
+        websocket.send_json({
+            "type": "prompt",
+            "voicePrompt": "This is only a partial transcript.",
+            "last": False,
+        })
+        websocket.send_json({
+            "type": "prompt",
+            "voicePrompt": "This is the final transcript.",
+            "last": True,
+        })
+        reply = websocket.receive_json()
+
+    assert "This is the final transcript." in reply["token"]
