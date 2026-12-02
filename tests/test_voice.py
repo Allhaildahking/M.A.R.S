@@ -152,3 +152,48 @@ def test_conversation_relay_ignores_non_final_prompts(monkeypatch) -> None:
         reply = websocket.receive_json()
 
     assert "This is the final transcript." in reply["token"]
+
+
+
+class LongResponseProvider:
+    def generate(self, messages) -> str:
+        return "A useful research finding. " * 300
+
+
+def test_voice_gateway_caps_spoken_response_length(monkeypatch) -> None:
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "test-twilio-token")
+    monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://voice.example.test")
+    client = TestClient(create_app(mars=Mars(provider=LongResponseProvider())))
+    headers = signed_headers("wss://voice.example.test/voice/ws")
+
+    with client.websocket_connect("/voice/ws", headers=headers) as websocket:
+        websocket.send_json({"type": "setup", "sessionId": "long-response-session"})
+        websocket.send_json({
+            "type": "prompt",
+            "voicePrompt": "Summarize the research.",
+            "last": True,
+        })
+        reply = websocket.receive_json()
+
+    assert len(reply["token"]) <= 3240
+    assert "I can continue if you'd like." in reply["token"]
+
+
+def test_voice_gateway_rejects_oversized_caller_prompt(monkeypatch) -> None:
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "test-twilio-token")
+    monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://voice.example.test")
+    engine = Mars(provider=EchoProvider())
+    client = TestClient(create_app(mars=engine))
+    headers = signed_headers("wss://voice.example.test/voice/ws")
+
+    with client.websocket_connect("/voice/ws", headers=headers) as websocket:
+        websocket.send_json({"type": "setup", "sessionId": "long-prompt-session"})
+        websocket.send_json({
+            "type": "prompt",
+            "voicePrompt": "research " * 500,
+            "last": True,
+        })
+        reply = websocket.receive_json()
+
+    assert "split it into smaller questions" in reply["token"]
+    assert engine.conversations.get("long-prompt-session").messages == []
