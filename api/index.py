@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from mars.core import Mars
+from mars.core import Mars, Message
 from mars.providers import EchoProvider, GeminiProvider
 from mars.tools import (
     ToolPermission,
@@ -28,9 +28,15 @@ app = FastAPI(
 )
 
 
+class ChatHistoryMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=6000)
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
     conversation_id: str | None = Field(default=None, max_length=120)
+    history: list[ChatHistoryMessage] = Field(default_factory=list, max_length=24)
     mode: Literal["standard", "dev"] = "standard"
 
 
@@ -93,11 +99,15 @@ def health() -> dict[str, str]:
     dependencies=[Depends(require_api_token)],
 )
 def chat(payload: ChatRequest) -> ChatResponse:
-    """Generate a response after explicit API authentication."""
+    """Generate a response using client-carried history for stateless deployments."""
     try:
+        history = [
+            Message(role=item.role, content=item.content)
+            for item in payload.history
+        ]
         response = mars.respond(
             payload.message,
-            conversation_id=payload.conversation_id,
+            history=history,
             allowed_permissions={ToolPermission.READ},
             extra_system_instructions=(
                 (
