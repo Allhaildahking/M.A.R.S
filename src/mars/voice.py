@@ -1,0 +1,180 @@
+"""Twilio Conversation Relay adapter for the M.A.R.S. reasoning engine.
+
+Copyright (c) 2026 Destiny Growrich.
+Project: MARS (Multifunctional Autonomous Reasoning System)
+Provenance marker: MARS-DG-2026
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import Response
+from starlette.concurrency import run_in_threadpool
+from twilio.request_validator import RequestValidator
+
+from .core import Mars
+from .tools import ToolPermission
+
+logger = logging.getLogger(__name__)
+
+VOICE_INSTRUCTIONS = (
+    "You are M.A.R.S. Voice, a concise telephone research assistant. "
+    "Speak naturally and clearly. Keep answers suitable for listening, not reading. "
+    "For current or factual research questions, use the available read-only web tools "
+    "and explain the key findings and source names. Never invent sources or claim "
+    "you completed an external action. If a question is broad, ask one focused "
+    "clarifying question. Avoid markdown, tables, URLs read character by character, "
+    "and long lists. Say URLs only when the caller explicitly asks for one."
+)
+
+
+def _public_base_url() -> str:
+    value = os.getenv("MARS_PUBLIC_BASE_URL", "").strip().rstrip("/")
+    if not value.startswith("https://"):
+        raise HTTPException(
+            status_code=503,
+            detail="Voice service is not configured with MARS_PUBLIC_BASE_URL.",
+        )
+    return value
+
+
+def _validator() -> RequestValidator:
+    token = os.getenv("TWILIO_AUTH_TOKEN")
+    if not token:
+        raise HTTPException(status_code=503, detail="Twilio voice is not configured.")
+    return RequestValidator(token)
+
+
+def _validate_http_twilio_request(request: Request, body: bytes) -> None:
+    signature = request.headers.get("X-Twilio-Signature", "")
+    base = _public_base_url()
+    path = request.url.path
+    query = request.url.query
+    url = f"{base}{path}" + (f"?{query}" if query else "")
+    params = dict(parse_qsl(body.decode("utf-8"), keep_blank_values=True))
+    if not signature or not _validator().validate(url, params, signature):
+        raise HTTPException(status_code=403, detail="Invalid Twilio request signature.")
+
+
+def _validate_websocket_twilio_request(websocket: WebSocket) -> bool:
+    signature = websocket.headers.get("X-Twilio-Signature", "")
+    if not signature:
+        return False
+    base = _public_base_url()
+    base_parts = urlsplit(base)
+    query = websocket.url.query
+    url = urlunsplit(
+        ("https", base_parts.netloc, "/voice/ws", query, "")
+    )
+    return _validator().validate(url, {}, signature)
+
+
+def build_voice_router(get_mars) -> APIRouter:
+    """Build authenticated TwiML and Conversation Relay WebSocket routes."""
+    router = APIRouter()
+
+    @router.post("/voice/incoming")
+    async def incoming_call(request: Request) -> Response:
+        body = await request.body()
+        _validate_http_twilio_request(request, body)
+        base = _public_base_url()
+        websocket_url = "wss://" + base.removeprefix("https://") + "/voice/ws"
+        greeting = "Hello. This is M.A.R.S. Ask me a research question, and I'll investigate it."
+        twiml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            "<Response><Connect>"
+            f'<ConversationRelay url="{websocket_url}" '
+            f'welcomeGreeting="{greeting}" language="en-US" '
+            'interruptible="speech" applicationReconnect="true" />'
+            "</Connect></Response>"
+        )
+        return Response(content=twiml, media_type="application/xml")
+
+    @router.websocket("/voice/ws")
+    async def conversation_relay(websocket: WebSocket) -> None:
+        try:
+            valid = _validate_websocket_twilio_request(websocket)
+        except HTTPException:
+            valid = False
+        if not valid:
+            await websocket.close(code=1008)
+            return
+
+        await websocket.accept()
+        session_id: str | None = None
+        try:
+            while True:
+                raw = await websocket.receive_text()
+                try:
+                    event = json.loads(raw)
+                except json.JSONDecodeError:
+                    logger.warning("Conversation Relay sent malformed JSON.")
+                    continue
+
+                event_type = event.get("type")
+                if event_type == "setup":
+                    session_id = str(event.get("sessionId") or event.get("callSid") or "")
+                    if not session_id:
+                        await websocket.send_text(json.dumps({
+                            "type": "text",
+                            "token": "I'm sorry, I couldn't establish this call session. Please call again.",
+                            "last": True,
+                        }))
+                    logger.info("Conversation Relay session connected.")
+                    continue
+
+                if event_type == "interrupt":
+                    # Twilio has already stopped the current speech playback.
+                    logger.info("Caller interrupted M.A.R.S. speech.")
+                    continue
+
+                if event_type == "prompt":
+                    if not event.get("last", False):
+                        continue
+                    prompt = str(event.get("voicePrompt") or "").strip()
+                    if not prompt:
+                        continue
+                    if not session_id:
+                        session_id = str(event.get("callSid") or "voice-session")
+                    try:
+                        answer = await run_in_threadpool(
+                            get_mars().respond,
+                            prompt,
+                            conversation_id=session_id,
+                            allowed_permissions={ToolPermission.READ},
+                            extra_system_instructions=VOICE_INSTRUCTIONS,
+                        )
+                        answer = " ".join(answer.split())
+                        if not answer:
+                            answer = "I couldn't form a useful answer to that. Could you ask it another way?"
+                    except Exception:
+                        logger.exception("M.A.R.S. voice turn failed.")
+                        answer = "I'm having trouble researching that right now. Please try again in a moment."
+
+                    await websocket.send_text(json.dumps({
+                        "type": "text",
+                        "token": answer,
+                        "last": True,
+                        "interruptible": True,
+                    }))
+                    continue
+
+                if event_type == "error":
+                    logger.warning("Conversation Relay reported an error.")
+                    continue
+
+        except WebSocketDisconnect:
+            logger.info("Conversation Relay session disconnected.")
+        except Exception:
+            logger.exception("Unexpected Conversation Relay WebSocket failure.")
+            try:
+                await websocket.close(code=1011)
+            except Exception:
+                pass
+
+    return router
