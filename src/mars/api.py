@@ -18,6 +18,7 @@ from .config import settings
 from .core import Mars
 from .providers import GeminiProvider
 from .tools import ToolPermission, ToolRegistry, register_web_research_tools
+from .voice import build_voice_router
 
 logger = logging.getLogger(__name__)
 
@@ -58,8 +59,15 @@ def _build_mars() -> Mars:
 
 def create_app(*, mars: Mars | None = None, api_token: str | None = None) -> FastAPI:
     """Create the API app. Inject a Mars instance and token for tests."""
-    app = FastAPI(title="M.A.R.S. API", version="0.1.0", docs_url=None, redoc_url=None)
+    app = FastAPI(title="M.A.R.S. API", version="0.2.0", docs_url=None, redoc_url=None)
     expected_token = api_token if api_token is not None else settings.api_token
+    engine = mars
+
+    def get_engine() -> Mars:
+        nonlocal engine
+        if engine is None:
+            engine = _build_mars()
+        return engine
 
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:
@@ -82,9 +90,6 @@ def create_app(*, mars: Mars | None = None, api_token: str | None = None) -> Fas
 
     @app.post("/v1/chat", response_model=ChatResponse)
     def chat(payload: ChatRequest, _: None = Depends(authorize)) -> ChatResponse:
-        engine = mars
-        if engine is None:
-            engine = _build_mars()
         mode_instruction = (
             "You are in Standard Mode. Keep the experience approachable. Give the useful answer "
             "first, explain technical details only when they help, and do not expose internal "
@@ -96,7 +101,7 @@ def create_app(*, mars: Mars | None = None, api_token: str | None = None) -> Fas
             "claim to expose live tool traces or logs unless they are actually provided."
         )
         try:
-            answer = engine.respond(
+            answer = get_engine().respond(
                 payload.message,
                 conversation_id=payload.conversation_id,
                 allowed_permissions={ToolPermission.READ},
@@ -112,6 +117,7 @@ def create_app(*, mars: Mars | None = None, api_token: str | None = None) -> Fas
             ) from exc
         return ChatResponse(answer=answer, conversation_id=payload.conversation_id)
 
+    app.include_router(build_voice_router(get_engine))
     return app
 
 
