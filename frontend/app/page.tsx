@@ -5,6 +5,9 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 type Mode = "standard" | "dev";
 type Message = { role: "user" | "assistant"; content: string };
 
+const CHAT_STORAGE_KEY = "mars.currentChat.v1";
+const MAX_HISTORY_MESSAGES = 24;
+
 const suggestions = [
   "Help me understand something",
   "Research an idea",
@@ -16,11 +19,46 @@ export default function HomePage() {
   const [mode, setMode] = useState<Mode>("standard");
   const [prompt, setPrompt] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
+  const [historyReady, setHistoryReady] = useState(false);
   const [sending, setSending] = useState(false);
   const [apiStatus, setApiStatus] = useState<"checking" | "connected" | "disconnected">("checking");
   const [conversationId, setConversationId] = useState(() => `mars-${Date.now()}`);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(CHAT_STORAGE_KEY);
+      if (saved) {
+        const parsed: unknown = JSON.parse(saved);
+        if (
+          Array.isArray(parsed) &&
+          parsed.length <= 200 &&
+          parsed.every(
+            (item) =>
+              item &&
+              (item.role === "user" || item.role === "assistant") &&
+              typeof item.content === "string",
+          )
+        ) {
+          setMessages(parsed as Message[]);
+        }
+      }
+    } catch {
+      window.localStorage.removeItem(CHAT_STORAGE_KEY);
+    } finally {
+      setHistoryReady(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!historyReady) return;
+    try {
+      window.localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(messages.slice(-200)));
+    } catch {
+      // Chat remains usable if browser storage is unavailable or full.
+    }
+  }, [messages, historyReady]);
 
   useEffect(() => {
     let active = true;
@@ -46,6 +84,7 @@ export default function HomePage() {
     setMessages([]);
     setPrompt("");
     setConversationId(`mars-${Date.now()}`);
+    window.localStorage.removeItem(CHAT_STORAGE_KEY);
     composerRef.current?.focus();
   }
 
@@ -54,6 +93,7 @@ export default function HomePage() {
     const value = (suggested ?? prompt).trim();
     if (!value || sending) return;
 
+    const history = messages.slice(-MAX_HISTORY_MESSAGES);
     setPrompt("");
     setMessages((current) => [...current, { role: "user", content: value }]);
     setSending(true);
@@ -62,7 +102,12 @@ export default function HomePage() {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: value, conversation_id: conversationId, mode }),
+        body: JSON.stringify({
+          message: value,
+          conversation_id: conversationId,
+          history,
+          mode,
+        }),
       });
       const payload = await response.json();
       if (!response.ok) {
