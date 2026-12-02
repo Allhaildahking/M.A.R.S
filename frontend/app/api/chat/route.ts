@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const apiUrl = process.env.MARS_API_URL;
+  const apiUrl = process.env.MARS_BACKEND_INTERNAL_URL;
   const apiToken = process.env.MARS_API_TOKEN;
 
   if (!apiUrl || !apiToken) {
