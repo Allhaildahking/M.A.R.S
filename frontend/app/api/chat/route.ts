@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const apiUrl = process.env.MARS_BACKEND_INTERNAL_URL;
+  const apiUrl = process.env.MARS_BACKEND_INTERNAL_URL || process.env.MARS_API_URL;
   const apiToken = process.env.MARS_API_TOKEN;
 
   if (!apiUrl || !apiToken) {
@@ -71,7 +71,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: detail }, { status: upstream.status });
   }
 
-  // Normalize local and Vercel API response shapes at the server boundary.
   const answer =
     typeof responseBody?.answer === "string" ? responseBody.answer : responseBody?.response;
   if (typeof answer !== "string") {
