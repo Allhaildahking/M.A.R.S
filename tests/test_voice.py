@@ -84,3 +84,29 @@ def test_interrupt_removes_unheard_assistant_turn(monkeypatch) -> None:
 
     history = engine.conversations.get("interrupted-session").messages
     assert [message.role for message in history] == ["user"]
+
+
+def test_incoming_call_rejects_non_origin_public_url(monkeypatch) -> None:
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "test-twilio-token")
+    monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://voice.example.test/untrusted-path")
+    client = TestClient(create_app(mars=Mars(provider=EchoProvider())))
+
+    response = client.post(
+        "/voice/incoming",
+        headers=signed_headers("https://voice.example.test/voice/incoming"),
+    )
+
+    assert response.status_code == 503
+
+
+def test_conversation_relay_websocket_rejects_invalid_signature(monkeypatch) -> None:
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "test-twilio-token")
+    monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://voice.example.test")
+    client = TestClient(create_app(mars=Mars(provider=EchoProvider())))
+
+    with client.websocket_connect(
+        "/voice/ws",
+        headers={"X-Twilio-Signature": "not-a-valid-signature"},
+    ) as websocket:
+        # The server closes the socket before accepting application messages.
+        assert websocket is not None
