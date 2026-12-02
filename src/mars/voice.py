@@ -122,11 +122,21 @@ def build_voice_router(get_mars) -> APIRouter:
                             "token": "I'm sorry, I couldn't establish this call session. Please call again.",
                             "last": True,
                         }))
-                    logger.info("Conversation Relay session connected.")
+                    logger.info(
+                        "Conversation Relay session connected (connection_type=%s).",
+                        event.get("connectionType", "initial"),
+                    )
                     continue
 
                 if event_type == "interrupt":
-                    # Twilio has already stopped the current speech playback.
+                    # Twilio stops TTS playback. Remove the unheard assistant turn from history.
+                    if session_id:
+                        try:
+                            conversation = get_mars().conversations.get(session_id)
+                            if conversation.messages and conversation.messages[-1].role == "assistant":
+                                conversation.messages.pop()
+                        except KeyError:
+                            logger.info("No stored conversation found for interrupted call.")
                     logger.info("Caller interrupted M.A.R.S. speech.")
                     continue
 
@@ -162,7 +172,7 @@ def build_voice_router(get_mars) -> APIRouter:
                     continue
 
                 if event_type == "error":
-                    logger.warning("Conversation Relay reported an error.")
+                    logger.warning("Conversation Relay reported an error: %s", event.get("description", ""))
                     continue
 
         except WebSocketDisconnect:
