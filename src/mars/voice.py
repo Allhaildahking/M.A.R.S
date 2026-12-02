@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from collections.abc import Callable
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -71,7 +72,7 @@ def _validate_websocket_twilio_request(websocket: WebSocket) -> bool:
     return _validator().validate(url, {}, signature)
 
 
-def build_voice_router(get_mars) -> APIRouter:
+def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
     """Build authenticated TwiML and Conversation Relay WebSocket routes."""
     router = APIRouter()
 
