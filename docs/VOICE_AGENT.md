@@ -37,6 +37,32 @@ Use HTTP POST. Twilio then receives TwiML that connects to:
 
 `wss://YOUR-VOICE-HOST/voice/ws`
 
+### Twilio number configuration
+
+After the voice service is deployed and its `/health` endpoint responds:
+
+1. In Twilio Console, open **Phone Numbers → Manage → Active numbers**.
+2. Select the voice-enabled number.
+3. Under **Voice configuration**, set **A call comes in** to **Webhook**.
+4. Enter `https://YOUR-VOICE-HOST/voice/incoming` and choose **HTTP POST**.
+5. Save the number configuration.
+6. Call the Twilio number from a verified caller ID on the trial account.
+
+For a trial account, Twilio may play a trial announcement and restrict calls to verified destinations. This is separate from the M.A.R.S. greeting.
+
+## First-call acceptance checklist
+
+- [ ] `GET /health` returns HTTP 200.
+- [ ] Render logs show the inbound webhook request without signature errors.
+- [ ] Twilio connects to `/voice/ws` and sends a `setup` event.
+- [ ] The caller hears the M.A.R.S. welcome greeting.
+- [ ] A simple question receives a spoken answer.
+- [ ] A current-events question uses read-only research tools and mentions source names.
+- [ ] Interrupting M.A.R.S. stops playback and the next answer uses the corrected conversation history.
+- [ ] A failed Gemini request produces a short spoken fallback, not a dropped call.
+
+Do not move the PR out of draft until the automated checks pass and this checklist has been completed at least once.
+
 ## Session behavior
 
 - The Twilio Conversation Relay `sessionId` is used as the M.A.R.S. conversation ID.
