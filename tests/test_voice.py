@@ -1,5 +1,3 @@
-from urllib.parse import urlencode
-
 from fastapi.testclient import TestClient
 from twilio.request_validator import RequestValidator
 
@@ -46,7 +44,7 @@ def test_conversation_relay_websocket_answers_final_prompt(monkeypatch) -> None:
     monkeypatch.setenv("TWILIO_AUTH_TOKEN", "test-twilio-token")
     monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://voice.example.test")
     client = TestClient(create_app(mars=Mars(provider=EchoProvider())))
-    headers = signed_headers("https://voice.example.test/voice/ws")
+    headers = signed_headers("wss://voice.example.test/voice/ws")
 
     with client.websocket_connect("/voice/ws", headers=headers) as websocket:
         websocket.send_json({"type": "setup", "sessionId": "voice-test-session"})
