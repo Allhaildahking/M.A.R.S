@@ -190,7 +190,8 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                     if len(prompt) > MAX_VOICE_PROMPT_CHARS:
                         answer = (
                             "That's a lot to cover in one phone question. "
-                            "Please split it into smaller questions, and I'll research them one at a time."
+                            "Please split it into smaller questions, and I'll research them "
+                            "one at a time."
                         )
                     else:
                         try:
