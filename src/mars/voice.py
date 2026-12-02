@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
@@ -67,10 +67,7 @@ def _validate_websocket_twilio_request(websocket: WebSocket) -> bool:
         return False
     base = _public_base_url()
     base_parts = urlsplit(base)
-    query = websocket.url.query
-    url = urlunsplit(
-        ("https", base_parts.netloc, "/voice/ws", query, "")
-    )
+    url = urlunsplit(("wss", base_parts.netloc, "/voice/ws", websocket.url.query, ""))
     return _validator().validate(url, {}, signature)
 
 
