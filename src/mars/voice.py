@@ -69,13 +69,14 @@ def _validator() -> RequestValidator:
 
 
 def _validate_http_twilio_request(request: Request, body: bytes) -> None:
+    validator = _validator()
     signature = request.headers.get("X-Twilio-Signature", "")
     base = _public_base_url()
     path = request.url.path
     query = request.url.query
     url = f"{base}{path}" + (f"?{query}" if query else "")
     params = dict(parse_qsl(body.decode("utf-8"), keep_blank_values=True))
-    if not signature or not _validator().validate(url, params, signature):
+    if not signature or not validator.validate(url, params, signature):
         raise HTTPException(status_code=403, detail="Invalid Twilio request signature.")
 
 
