@@ -40,6 +40,14 @@ def test_unknown_tool_is_rejected() -> None:
         ToolRegistry().get("missing")
 
 
+def test_executing_unknown_tool_returns_error_result() -> None:
+    result = ToolRegistry().execute(
+        "missing", {}, allowed_permissions={ToolPermission.READ}
+    )
+    assert result.success is False
+    assert result.error == "Unknown tool: missing"
+
+
 def test_permission_is_required_before_execution() -> None:
     registry = ToolRegistry()
     registry.register(EchoTool())

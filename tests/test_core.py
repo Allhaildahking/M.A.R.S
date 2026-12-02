@@ -137,6 +137,23 @@ def test_mars_returns_permission_denial_to_the_model() -> None:
     assert "Permission denied" in provider.seen_messages[1][-1].content
 
 
+def test_mars_returns_unknown_tool_error_to_the_model() -> None:
+    provider = AgentProvider(
+        [
+            ModelTurn(tool_calls=(ToolCall(name="does_not_exist", arguments={}),)),
+            ModelTurn(text="That tool is not available."),
+        ]
+    )
+    mars = Mars(provider)
+
+    result = mars.respond("Use a tool.", allowed_permissions={ToolPermission.READ})
+
+    assert result == "That tool is not available."
+    tool_message = provider.seen_messages[1][-1]
+    assert tool_message.role == "tool"
+    assert tool_message.tool_response == {"error": "Unknown tool: does_not_exist"}
+
+
 def test_mars_stops_runaway_tool_loops() -> None:
     provider = AgentProvider(
         [
