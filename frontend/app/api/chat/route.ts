@@ -2,6 +2,28 @@ import { NextRequest, NextResponse } from "next/server";
 
 export const runtime = "nodejs";
 
+type ChatHistoryMessage = {
+  role: "user" | "assistant";
+  content: string;
+};
+
+function isChatHistory(value: unknown): value is ChatHistoryMessage[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= 24 &&
+    value.every(
+      (item) =>
+        typeof item === "object" &&
+        item !== null &&
+        ((item as { role?: unknown }).role === "user" ||
+          (item as { role?: unknown }).role === "assistant") &&
+        typeof (item as { content?: unknown }).content === "string" &&
+        (item as { content: string }).content.length >= 1 &&
+        (item as { content: string }).content.length <= 12000,
+    )
+  );
+}
+
 export async function POST(request: NextRequest) {
   let payload: unknown;
 
@@ -27,6 +49,19 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const body = payload as {
+    conversation_id?: unknown;
+    mode?: unknown;
+    history?: unknown;
+  };
+  const history = body.history ?? [];
+  if (!isChatHistory(history)) {
+    return NextResponse.json(
+      { error: "Chat history must contain at most 24 valid user/assistant messages." },
+      { status: 400 },
+    );
+  }
+
   const apiUrl = process.env.MARS_BACKEND_INTERNAL_URL || process.env.MARS_API_URL;
   const apiToken = process.env.MARS_API_TOKEN;
 
@@ -37,7 +72,6 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const body = payload as { conversation_id?: unknown; mode?: unknown };
   const mode = body.mode === "dev" ? "dev" : "standard";
   let upstream: Response;
   try {
@@ -52,6 +86,7 @@ export async function POST(request: NextRequest) {
         mode,
         conversation_id:
           typeof body.conversation_id === "string" ? body.conversation_id : null,
+        history,
       }),
       cache: "no-store",
     });
