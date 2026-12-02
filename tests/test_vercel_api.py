@@ -1,5 +1,3 @@
-import os
-
 from fastapi.testclient import TestClient
 
 from api import index as vercel_api
