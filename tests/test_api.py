@@ -120,7 +120,7 @@ def test_chat_rejects_oversized_restored_history() -> None:
         json={
             "message": "Hello",
             "conversation_id": "oversized-history",
-            "history": [{"role": "user", "content": "x"}] * 25,
+            "history": [{"role": "user", "content": "x"}] * 81,
         },
         headers={"Authorization": "Bearer test-token"},
     )
