@@ -23,9 +23,15 @@ class Conversation:
 
     id: str
     messages: list[Message] = field(default_factory=list)
+    max_messages: int = 120
 
     def add(self, message: Message) -> None:
         self.messages.append(message)
+        excess = len(self.messages) - self.max_messages
+        if excess > 0:
+            # Conversation history is user/assistant turn-oriented; evict whole pairs.
+            remove_count = min(len(self.messages), excess + (excess % 2))
+            del self.messages[:remove_count]
 
     def history(self) -> list[Message]:
         return list(self.messages)
