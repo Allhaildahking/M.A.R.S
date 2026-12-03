@@ -56,7 +56,8 @@ the underlying value.
 ## Operational limits
 
 - Voice tool permissions remain read-only.
-- The current conversation store is in-process; a Render restart loses active call
+- The current conversation store is in-process, capped at 500 sessions with a 2-hour
+  idle expiry and least-recently-used eviction. A Render restart loses active call
   history. Multiple instances do not share conversation state.
 - Responses are returned as a single final text token, not incremental speech chunks.
 - A live call is still required to verify Twilio account eligibility, number settings,
