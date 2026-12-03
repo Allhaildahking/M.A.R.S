@@ -10,7 +10,7 @@ type ChatHistoryMessage = {
 function isChatHistory(value: unknown): value is ChatHistoryMessage[] {
   return (
     Array.isArray(value) &&
-    value.length <= 24 &&
+    value.length <= 80 &&
     value.every(
       (item) =>
         typeof item === "object" &&
@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
   const history = body.history ?? [];
   if (!isChatHistory(history)) {
     return NextResponse.json(
-      { error: "Chat history must contain at most 24 valid user/assistant messages." },
+      { error: "Chat history must contain at most 80 valid user/assistant messages." },
       { status: 400 },
     );
   }
