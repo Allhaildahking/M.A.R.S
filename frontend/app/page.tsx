@@ -6,6 +6,7 @@ type Mode = "standard" | "dev";
 type Message = { role: "user" | "assistant"; content: string };
 
 const CHAT_STORAGE_KEY = "mars.currentChat.v1";
+const CONVERSATION_STORAGE_KEY = "mars.conversationId.v1";
 const MAX_HISTORY_MESSAGES = 24;
 
 const suggestions = [
@@ -27,6 +28,12 @@ export default function HomePage() {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const savedConversationId = window.localStorage.getItem(CONVERSATION_STORAGE_KEY);
+    if (savedConversationId && savedConversationId.length <= 128) {
+      setConversationId(savedConversationId);
+    } else {
+      window.localStorage.setItem(CONVERSATION_STORAGE_KEY, conversationId);
+    }
     try {
       const saved = window.localStorage.getItem(CHAT_STORAGE_KEY);
       if (saved) {
@@ -83,7 +90,9 @@ export default function HomePage() {
   function newChat() {
     setMessages([]);
     setPrompt("");
-    setConversationId(`mars-${Date.now()}`);
+    const nextConversationId = "mars-" + Date.now();
+    setConversationId(nextConversationId);
+    window.localStorage.setItem(CONVERSATION_STORAGE_KEY, nextConversationId);
     window.localStorage.removeItem(CHAT_STORAGE_KEY);
     composerRef.current?.focus();
   }
