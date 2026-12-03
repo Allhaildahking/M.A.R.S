@@ -162,7 +162,9 @@ def _normalize_result_url(url: str) -> tuple[str, str] | None:
         if port is not None and port not in {80, 443}:
             return None
         netloc = hostname
-        if port and not ((parsed.scheme.lower() == "http" and port == 80) or (parsed.scheme.lower() == "https" and port == 443)):
+        default_http = parsed.scheme.lower() == "http" and port == 80
+        default_https = parsed.scheme.lower() == "https" and port == 443
+        if port and not (default_http or default_https):
             netloc = f"{hostname}:{port}"
         tracking = {"gclid", "fbclid", "mc_cid", "mc_eid"}
         query_items = [
@@ -171,7 +173,15 @@ def _normalize_result_url(url: str) -> tuple[str, str] | None:
             if key.lower() not in tracking and not key.lower().startswith("utm_")
         ]
         query_items.sort()
-        canonical = urllib.parse.urlunsplit((parsed.scheme.lower(), netloc, parsed.path or "/", urllib.parse.urlencode(query_items), ""))
+        canonical = urllib.parse.urlunsplit(
+            (
+                parsed.scheme.lower(),
+                netloc,
+                parsed.path or "/",
+                urllib.parse.urlencode(query_items),
+                "",
+            )
+        )
         return canonical, hostname
     except ValueError:
         return None
@@ -271,7 +281,10 @@ class WebSearchTool:
                 errno if isinstance(errno, int) else None,
                 status_code if isinstance(status_code, int) else None,
             )
-            return ToolResult(success=False, error="Web search failed. Retry the query or try again later.")
+            return ToolResult(
+                success=False,
+                error="Web search failed. Retry the query or try again later.",
+            )
 
 
 class WebFetchTool:
@@ -308,8 +321,11 @@ class WebFetchTool:
         try:
             page = self._fetcher(url.strip())
             return ToolResult(success=True, output=page)
-        except Exception as error:
-            return ToolResult(success=False, error="Web page fetch failed. The page may be unavailable or unsupported.")
+        except Exception:
+            return ToolResult(
+                success=False,
+                error="Web page fetch failed. The page may be unavailable or unsupported.",
+            )
 
 
 def register_web_research_tools(registry: Any) -> None:
