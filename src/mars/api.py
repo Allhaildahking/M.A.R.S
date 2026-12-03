@@ -17,7 +17,12 @@ from pydantic import BaseModel, Field, field_validator
 from .config import settings
 from .core import Mars
 from .providers import GeminiProvider
-from .tools import ToolPermission, ToolRegistry, register_web_research_tools
+from .tools import (
+    ToolPermission,
+    ToolRegistry,
+    register_planning_tools,
+    register_web_research_tools,
+)
 from .voice import build_voice_router
 from .voice_status import build_voice_status_router
 
@@ -47,15 +52,21 @@ class HealthResponse(BaseModel):
     service: str
 
 
+def _build_tool_registry() -> ToolRegistry:
+    """Build the default capability registry shared by web and voice interfaces."""
+    registry = ToolRegistry()
+    register_web_research_tools(registry)
+    register_planning_tools(registry)
+    return registry
+
+
 def _build_mars() -> Mars:
     if not settings.gemini_api_key:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="MARS is not configured with a model API key.",
         )
-    registry = ToolRegistry()
-    register_web_research_tools(registry)
-    return Mars(provider=GeminiProvider(), tools=registry)
+    return Mars(provider=GeminiProvider(), tools=_build_tool_registry())
 
 
 def create_app(*, mars: Mars | None = None, api_token: str | None = None) -> FastAPI:
