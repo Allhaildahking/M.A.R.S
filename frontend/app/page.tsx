@@ -180,7 +180,10 @@ export default function HomePage() {
     if (!value || sending || !currentChatId) return;
 
     const requestChatId = currentChatId;
-    const outgoingHistory = messages.slice(-MAX_HISTORY_MESSAGES);
+    const outgoingHistory = messages.slice(-MAX_HISTORY_MESSAGES).map((item) => ({
+      ...item,
+      content: item.content.slice(-12000),
+    }));
     stickToBottom.current = true;
     setPrompt("");
     appendToChat(requestChatId, { role: "user", content: value });
