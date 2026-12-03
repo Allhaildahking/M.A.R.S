@@ -247,6 +247,23 @@ class Mars:
             "User correction/preference: " + value[:SUMMARY_ITEM_CHARS]
             for value in corrections[-8:]
         ]
+        reference_items = [
+            item for item in older
+            if item.role == "assistant" and _REFERENCE_SIGNAL.search(item.content)
+        ]
+        for item in reference_items[-4:]:
+            relevant_lines = [
+                " ".join(line.split())
+                for line in item.content.splitlines()
+                if line.strip() and (
+                    _REFERENCE_SIGNAL.search(line)
+                    or re.match(r"\\s*(?:[-*+]\\s+|\\d+[.)]\\s+)", line)
+                )
+            ]
+            excerpt = " | ".join(relevant_lines) or " ".join(item.content.split())
+            if len(excerpt) > SUMMARY_ITEM_CHARS:
+                excerpt = excerpt[: SUMMARY_ITEM_CHARS - 1].rstrip() + "…"
+            lines.append("Earlier options/decision: " + excerpt)
         remaining = max(0, 12 - len(lines))
         for item in useful[-remaining:] if remaining else []:
             label = "User said" if item.role == "user" else "MARS answered"
