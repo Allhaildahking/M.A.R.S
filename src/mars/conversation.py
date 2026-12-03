@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from contextlib import contextmanager
 import time
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import RLock
