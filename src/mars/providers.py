@@ -19,8 +19,8 @@ from .tools import ModelTurn, ToolCall
 logger = logging.getLogger(__name__)
 TRANSIENT_PROVIDER_STATUS_CODES = {429, 500, 502, 503, 504}
 LIVE_RESEARCH_PATTERN = re.compile(
-    r"\\b(latest|recent|current|today|breaking|live|up.to.date|news|press releases?|"
-    r"recent developments|this week)\\b",
+    r"\b(latest|recent|current|today|breaking|live|up.to.date|news|press releases?|"
+    r"recent developments|this week)\b",
     re.IGNORECASE,
 )
 
@@ -64,7 +64,7 @@ class GeminiProvider:
         instructions = [
             message.content for message in messages if message.role == "system"
         ]
-        return "\\n\\n".join(instructions) or None
+        return "\n\n".join(instructions) or None
 
     def _contents(self, messages: list[Message]) -> list[types.Content]:
         contents: list[types.Content] = []
@@ -215,7 +215,7 @@ class GeminiProvider:
                     )
                 )
         config = types.GenerateContentConfig(
-            system_instruction="\\n\\n".join(
+            system_instruction="\n\n".join(
                 instruction
                 for instruction in (
                     self._system_instruction(messages),
