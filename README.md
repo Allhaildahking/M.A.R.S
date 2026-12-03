@@ -23,7 +23,7 @@ Core principles:
 
 - Structured model-driven tool loop with permission enforcement
 - Long-term memory and bounded short-term conversation sessions (500-session cap, 2-hour idle expiry, least-recently-used eviction, 120-message transcript cap)
-- Conversation-aware context compaction that preserves recent turns, older topic references, and explicit user corrections
+- Conversation-aware context compaction that preserves recent turns, older topic references, and explicit user corrections (pinned across transcript eviction)
 - Browser transcript restoration after backend session loss, with server-side conversation state taking precedence when available
 - Shared web/voice reasoning and continuity policy, with bounded voice transcript retention
 - Separate browser chat history, new-chat switching, and transcript persistence
@@ -42,7 +42,7 @@ Core principles:
 
 The Next.js workspace keeps the composer anchored while the transcript scrolls independently.
 Chat history is stored per conversation in browser storage, with separate new-chat and reopen
-behaviour. The UI restores the previous transcript and sends a bounded history window so a
+behaviour. The UI restores the previous transcript and sends a bounded 80-message history window, prioritizing older user corrections so a
 new backend process can rehydrate an otherwise empty session. Existing live backend history is
 never overwritten by stale browser content.
 
