@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from mars.api import create_app
+from mars.api import _build_tool_registry, create_app
 from mars.core import Mars
 from mars.providers import EchoProvider
 
@@ -50,3 +50,10 @@ def test_chat_rejects_blank_message() -> None:
     )
 
     assert response.status_code == 422
+
+
+
+def test_default_registry_exposes_research_and_task_planning_tools() -> None:
+    names = {spec.name for spec in _build_tool_registry().list_specs()}
+
+    assert {"web_search", "web_fetch", "create_task_plan"} <= names
