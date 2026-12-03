@@ -1,4 +1,4 @@
-from mars.conversation import ConversationStore
+from mars.conversation import Conversation, ConversationStore
 
 
 class FakeClock:
@@ -75,3 +75,13 @@ def test_conversation_store_rejects_invalid_limits() -> None:
             pass
         else:
             raise AssertionError(f"Expected invalid options to fail: {options}")
+
+def test_conversation_bounds_stored_messages_on_complete_turn_boundaries() -> None:
+    from mars.core import Message
+
+    conversation = ConversationStore().get_or_create("bounded")
+    conversation.max_messages = 4
+    for index in range(6):
+        conversation.add(Message(role="user" if index % 2 == 0 else "assistant", content=str(index)))
+
+    assert [message.content for message in conversation.messages] == ["2", "3", "4", "5"]
