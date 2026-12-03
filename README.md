@@ -249,6 +249,35 @@ print(answer)
 
 The caller must explicitly grant read permission before MARS can use web tools.
 
+## Verification
+
+Run the backend checks from the repository root:
+
+```bash
+python -m pip install -e ".[dev]"
+ruff check .
+pytest --cov=mars --cov-report=term-missing --cov-fail-under=80
+```
+
+Run the dashboard browser tests from `frontend/`:
+
+```bash
+npm install
+npx playwright install chromium
+npm run test:e2e
+```
+
+The Playwright suite covers chat creation, persistence across reloads, reopening and deletion,
+Markdown rendering, transcript/composer scroll separation, and delayed replies during chat
+switching. CI installs Chromium and runs these checks alongside the backend suite, production
+build, and dependency audit.
+
+The voice tests use signed Twilio-compatible requests and a local WebSocket test client. They
+verify request signatures, TwiML generation, caller prompt handling, reconnect continuity,
+interrupt behavior, bounded speech output, and safe cleanup. They do not replace a real phone
+call through Twilio; live carrier, number, webhook, and Conversation Relay verification remains
+a separate deployment check.
+
 ## Planned capabilities
 
 - Writing and document assistance
