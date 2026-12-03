@@ -163,16 +163,24 @@ export default function HomePage() {
     }
   }
 
+  function appendToChat(chatId: string, item: Message) {
+    setChats((current) => current.map((chat) => chat.id === chatId
+      ? { ...chat, messages: [...chat.messages, item], title: titleFrom([...chat.messages, item]), updatedAt: Date.now() }
+      : chat,
+    ));
+    if (currentChatId === chatId) setMessages((current) => [...current, item]);
+  }
+
   async function sendPrompt(event?: FormEvent<HTMLFormElement>, suggested?: string) {
     event?.preventDefault();
     const value = (suggested ?? prompt).trim();
     if (!value || sending || !currentChatId) return;
 
+    const requestChatId = currentChatId;
     const outgoingHistory = messages.slice(-24);
-    const optimistic = [...messages, { role: "user" as const, content: value }];
     stickToBottom.current = true;
     setPrompt("");
-    setMessages(optimistic);
+    appendToChat(requestChatId, { role: "user", content: value });
     setSending(true);
     if (composerRef.current) composerRef.current.style.height = "auto";
 
@@ -180,16 +188,16 @@ export default function HomePage() {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: value, conversation_id: currentChatId, history: outgoingHistory, mode }),
+        body: JSON.stringify({ message: value, conversation_id: requestChatId, history: outgoingHistory, mode }),
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(typeof payload.error === "string" ? payload.error : "M.A.R.S. could not complete the request.");
       if (typeof payload.answer !== "string") throw new Error("The backend returned an unexpected response.");
-      setMessages((current) => [...current, { role: "assistant", content: payload.answer }]);
+      appendToChat(requestChatId, { role: "assistant", content: payload.answer });
       setApiStatus("connected");
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : "Could not reach M.A.R.S.";
-      setMessages((current) => [...current, { role: "assistant", content: errorMessage }]);
+      appendToChat(requestChatId, { role: "assistant", content: errorMessage });
       setApiStatus("disconnected");
     } finally {
       setSending(false);
