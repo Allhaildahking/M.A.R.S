@@ -200,6 +200,10 @@ class SQLiteConversationStore(ConversationStore):
         connection.execute("PRAGMA busy_timeout=10000")
         try:
             yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
         finally:
             connection.close()
 
