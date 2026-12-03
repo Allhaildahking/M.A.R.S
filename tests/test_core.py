@@ -331,7 +331,7 @@ def test_long_history_keeps_older_numbered_options_for_references() -> None:
         Message(role="user", content="Give me two design directions."),
         Message(
             role="assistant",
-            content="Two directions:\\n1. Bright editorial layout.\\n2. Dark minimal workspace.",
+            content="Two directions:\n1. Bright editorial layout.\n2. Dark minimal workspace.",
         ),
     ]
     for index in range(24):
