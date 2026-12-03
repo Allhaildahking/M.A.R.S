@@ -1,15 +1,24 @@
 # M.A.R.S. Studio
 
-Desktop-first web interface for M.A.R.S. (Multifunctional Autonomous Reasoning System).
+A responsive chat workspace for M.A.R.S. (Multifunctional Autonomous Reasoning System).
 
-## Current status
-This is the first visual shell. Navigation, prompt entry, starter prompts, and local draft display work in the browser. The chat is **not connected to an AI model or backend**. System status labels are explicit about what is and is not connected.
+## Current capabilities
+
+- Connected chat through the Next.js server route to the authenticated M.A.R.S. API.
+- Standard and developer modes.
+- Local transcript persistence and a persisted conversation ID, so a reload does not silently start a new backend conversation.
+- Starter prompts, keyboard submission, responsive layout, and explicit backend connection status.
+- The browser never receives the backend bearer token; the server route attaches it when forwarding requests.
+
+Conversation transcripts are stored in the browser's local storage on the current device. They are not synchronized between devices. Clearing browser storage removes local transcripts.
 
 ## Requirements
+
 - Node.js 20.9+
 - npm
 
 ## Run locally
+
 From this directory:
 
     npm install
@@ -17,9 +26,11 @@ From this directory:
 
 Open http://localhost:3000.
 
-## Next steps
-1. Agree on the backend's real API contract.
-2. Add a typed API adapter without changing backend behavior.
-3. Replace the local draft flow with actual session/message requests.
-4. Read system and tool status only from real backend responses.
-5. Add UI tests for navigation, composer, errors, and permission states.
+## Required environment
+
+Configure the Next.js server with:
+
+- `MARS_API_URL` or `MARS_BACKEND_INTERNAL_URL`: the backend base URL.
+- `MARS_API_TOKEN`: the server-side bearer token for the M.A.R.S. API.
+
+Never expose `MARS_API_TOKEN` through a `NEXT_PUBLIC_*` variable or browser code.
