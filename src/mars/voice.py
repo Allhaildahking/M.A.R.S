@@ -47,7 +47,7 @@ class VoiceSessionRegistry:
         *,
         max_sessions: int = 50,
         idle_ttl_seconds: float = 1800,
-        max_history_messages: int = 24,
+        max_history_messages: int = 80,
     ) -> None:
         if max_sessions < 1:
             raise ValueError("max_sessions must be at least 1.")
