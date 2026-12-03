@@ -4,7 +4,14 @@ from dataclasses import dataclass
 from mars.core import Mars, Message
 from mars.memory import MemoryManager, SQLiteMemoryStore
 from mars.providers import EchoProvider
-from mars.tools import ModelTurn, ToolCall, ToolPermission, ToolResult, ToolSpec
+from mars.tools import (
+    CreateTaskPlanTool,
+    ModelTurn,
+    ToolCall,
+    ToolPermission,
+    ToolResult,
+    ToolSpec,
+)
 
 
 @dataclass
@@ -37,6 +44,46 @@ class AgentProvider:
     ) -> ModelTurn:
         self.seen_messages.append(messages)
         return next(self.turns)
+
+
+def test_creator_question_is_answered_without_calling_model() -> None:
+    provider = AgentProvider([ModelTurn(text="This should never be generated.")])
+    mars = Mars(provider)
+
+    answer = mars.respond("Who created you?")
+
+    assert answer == "MARS was created by Destiny Growrich."
+    assert provider.seen_messages == []
+
+
+def test_creator_question_variants_are_recognized() -> None:
+    mars = Mars(EchoProvider())
+
+    assert mars.respond("Who made you?") == "MARS was created by Destiny Growrich."
+    assert mars.respond("Who is your creator?") == "MARS was created by Destiny Growrich."
+    assert mars.respond("Who developed M.A.R.S.?") == "MARS was created by Destiny Growrich."
+
+
+def test_creator_correction_uses_existing_conversation_context() -> None:
+    provider = AgentProvider([ModelTurn(text="Initial response")])
+    mars = Mars(provider)
+
+    first = mars.respond("Who created you?", conversation_id="identity-test")
+    correction = mars.respond("Who, not why", conversation_id="identity-test")
+
+    assert first == "MARS was created by Destiny Growrich."
+    assert correction == "MARS was created by Destiny Growrich."
+    assert provider.seen_messages == []
+
+
+def test_capability_question_is_not_misclassified_as_creator_question() -> None:
+    provider = AgentProvider([ModelTurn(text="I can research, code, and plan.")])
+    mars = Mars(provider)
+
+    answer = mars.respond("What can you do?")
+
+    assert answer == "I can research, code, and plan."
+    assert len(provider.seen_messages) == 1
 
 
 def test_mars_responds_through_provider() -> None:
@@ -203,3 +250,98 @@ def test_mars_keeps_conversations_isolated() -> None:
 
     assert len(provider.seen_messages[1]) == 2
     assert provider.seen_messages[1][1].content == "second"
+
+
+
+def test_mars_can_draft_a_dependency_aware_plan_through_tool_loop() -> None:
+    plan_arguments = {
+        "goal": "Prepare a research brief",
+        "steps": [
+            {
+                "id": "collect",
+                "title": "Collect sources",
+                "description": "Find relevant primary sources.",
+            },
+            {
+                "id": "synthesize",
+                "title": "Synthesize findings",
+                "description": "Compare evidence and note uncertainty.",
+                "depends_on": ["collect"],
+            },
+        ],
+    }
+    provider = AgentProvider(
+        [
+            ModelTurn(
+                tool_calls=(
+                    ToolCall(name="create_task_plan", arguments=plan_arguments),
+                )
+            ),
+            ModelTurn(text="I drafted a two-step research plan. Nothing has been executed."),
+        ]
+    )
+    mars = Mars(provider)
+    mars.tools.register(CreateTaskPlanTool())
+
+    answer = mars.respond(
+        "Plan a research brief with source collection before synthesis.",
+        allowed_permissions={ToolPermission.READ},
+    )
+
+    assert "Nothing has been executed" in answer
+    tool_result = provider.seen_messages[1][-1]
+    assert tool_result.role == "tool"
+    assert "approval_gated" not in tool_result.content
+    assert "'execution_policy': 'plan_only'" in tool_result.content
+    assert "'depends_on': ['collect']" in tool_result.content
+
+def test_long_history_compacts_old_turns_and_preserves_user_corrections() -> None:
+    history = [
+        Message(role="user", content="No, I meant keep the interface dark and minimal."),
+        Message(role="assistant", content="Understood. I will keep it dark and minimal."),
+    ]
+    for index in range(24):
+        history.extend([
+            Message(role="user", content=f"Older topic {index}: discuss implementation detail."),
+            Message(role="assistant", content=f"Earlier answer {index}: a useful decision."),
+        ])
+
+    compacted = Mars._compact_history(history)
+
+    assert compacted[0].role == "system"
+    assert "keep the interface dark and minimal" in compacted[0].content
+    assert "that one" in compacted[0].content
+    assert compacted[-1].content == "Earlier answer 23: a useful decision."
+    assert len(compacted) <= 41
+    assert len(history) == 50
+
+
+def test_short_history_is_preserved_without_summary() -> None:
+    history = [
+        Message(role="user", content="We are choosing option two."),
+        Message(role="assistant", content="Option two is the simpler route."),
+    ]
+
+    compacted = Mars._compact_history(history)
+
+    assert compacted == history
+
+def test_long_history_keeps_older_numbered_options_for_references() -> None:
+    history = [
+        Message(role="user", content="Give me two design directions."),
+        Message(
+            role="assistant",
+            content="Two directions:\n1. Bright editorial layout.\n2. Dark minimal workspace.",
+        ),
+    ]
+    for index in range(24):
+        history.extend([
+            Message(role="user", content=f"Unrelated later topic {index}."),
+            Message(role="assistant", content=f"Answer to later topic {index}."),
+        ])
+
+    compacted = Mars._compact_history(history)
+
+    summary = compacted[0].content
+    assert "Earlier options/decision" in summary
+    assert "2. Dark minimal workspace." in summary

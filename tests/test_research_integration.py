@@ -7,7 +7,7 @@ from mars.tools import (
     ToolPermission,
     ToolRegistry,
 )
-from mars.tools.research import WebFetchTool, WebSearchTool
+from mars.tools.research import WebFetchTool, WebResearchTool, WebSearchTool
 
 
 class ScriptedResearchProvider:
@@ -126,3 +126,49 @@ def test_mars_research_permission_denial_does_not_call_searcher() -> None:
     assert "read permission" in answer
     assert search_calls == 0
     assert "Permission denied" in provider.seen_messages[1][-1].content
+
+
+def test_mars_uses_combined_research_for_labeled_source_evidence() -> None:
+    provider = ScriptedResearchProvider(
+        [
+            ModelTurn(
+                tool_calls=(
+                    ToolCall(
+                        name="web_research",
+                        arguments={"query": "solar storage report", "max_sources": 1},
+                    ),
+                )
+            ),
+            ModelTurn(
+                text="The report covers grid-scale storage. Source: [S1] https://example.com/solar"
+            ),
+        ]
+    )
+    registry = ToolRegistry()
+    registry.register(
+        WebResearchTool(
+            searcher=lambda query, limit: [
+                {
+                    "title": "Solar storage report",
+                    "href": "https://example.com/solar?utm_source=search",
+                    "body": "Grid-scale battery storage.",
+                }
+            ],
+            fetcher=lambda url: {
+                "title": "Solar storage report",
+                "url": url,
+                "content": "The report covers grid-scale storage.",
+            },
+        )
+    )
+    mars = Mars(provider=provider, tools=registry)
+
+    answer = mars.respond(
+        "Research grid-scale storage with sources.",
+        allowed_permissions={ToolPermission.READ},
+    )
+
+    assert "[S1]" in answer
+    assert "https://example.com/solar" in answer
+    assert "Solar storage report" in str(provider.seen_messages[1])
+    assert {spec["name"] for spec in provider.seen_tool_specs[0]} == {"web_research"}

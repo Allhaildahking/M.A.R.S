@@ -6,6 +6,18 @@ def test_mars_has_stable_system_identity() -> None:
     assert "Multifunctional Autonomous Reasoning System" in MARS_SYSTEM_INSTRUCTIONS
 
 
+def test_mars_identifies_its_actual_creator() -> None:
+    assert "MARS was created by Destiny Growrich" in MARS_SYSTEM_INSTRUCTIONS
+    assert "Do not claim that OpenAI, Google, or any model provider" in MARS_SYSTEM_INSTRUCTIONS
+    assert "configured provider/model is known" in MARS_SYSTEM_INSTRUCTIONS
+
+
+def test_mars_answers_the_exact_question_directly() -> None:
+    assert "Answer the exact question in the first sentence" in MARS_SYSTEM_INSTRUCTIONS
+    assert "Who, not why" in MARS_SYSTEM_INSTRUCTIONS
+    assert "How can I help you today?" in MARS_SYSTEM_INSTRUCTIONS
+
+
 def test_mars_instructions_include_safety_boundaries() -> None:
     assert "tool permissions" in MARS_SYSTEM_INSTRUCTIONS
     assert "risk controls" in MARS_SYSTEM_INSTRUCTIONS

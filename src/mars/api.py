@@ -15,16 +15,30 @@ from fastapi import Depends, FastAPI, Header, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 
 from .config import settings
-from .core import Mars
+from .conversation import SQLiteConversationStore
+from .core import Mars, Message
 from .providers import GeminiProvider
-from .tools import ToolPermission, ToolRegistry, register_web_research_tools
+from .tools import (
+    ToolPermission,
+    ToolRegistry,
+    register_planning_tools,
+    register_web_research_tools,
+)
+from .voice import build_voice_router
+from .voice_status import build_voice_status_router
 
 logger = logging.getLogger(__name__)
+
+
+class ChatHistoryMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=12000)
 
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     conversation_id: str | None = Field(default=None, max_length=128)
+    history: list[ChatHistoryMessage] = Field(default_factory=list, max_length=80)
     mode: Literal["standard", "dev"] = "standard"
 
     @field_validator("message")
@@ -45,21 +59,43 @@ class HealthResponse(BaseModel):
     service: str
 
 
+def _build_tool_registry() -> ToolRegistry:
+    """Build the default capability registry shared by web and voice interfaces."""
+    registry = ToolRegistry()
+    register_web_research_tools(registry)
+    register_planning_tools(registry)
+    return registry
+
+
 def _build_mars() -> Mars:
     if not settings.gemini_api_key:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="MARS is not configured with a model API key.",
         )
-    registry = ToolRegistry()
-    register_web_research_tools(registry)
-    return Mars(provider=GeminiProvider(), tools=registry)
+    conversation_store = (
+        SQLiteConversationStore(settings.conversation_db_path)
+        if settings.conversation_db_path
+        else None
+    )
+    return Mars(
+        provider=GeminiProvider(),
+        tools=_build_tool_registry(),
+        conversation_store=conversation_store,
+    )
 
 
 def create_app(*, mars: Mars | None = None, api_token: str | None = None) -> FastAPI:
     """Create the API app. Inject a Mars instance and token for tests."""
-    app = FastAPI(title="M.A.R.S. API", version="0.1.0", docs_url=None, redoc_url=None)
+    app = FastAPI(title="M.A.R.S. API", version="0.2.0", docs_url=None, redoc_url=None)
     expected_token = api_token if api_token is not None else settings.api_token
+    engine = mars
+
+    def get_engine() -> Mars:
+        nonlocal engine
+        if engine is None:
+            engine = _build_mars()
+        return engine
 
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:
@@ -82,9 +118,6 @@ def create_app(*, mars: Mars | None = None, api_token: str | None = None) -> Fas
 
     @app.post("/v1/chat", response_model=ChatResponse)
     def chat(payload: ChatRequest, _: None = Depends(authorize)) -> ChatResponse:
-        engine = mars
-        if engine is None:
-            engine = _build_mars()
         mode_instruction = (
             "You are in Standard Mode. Keep the experience approachable. Give the useful answer "
             "first, explain technical details only when they help, and do not expose internal "
@@ -96,8 +129,21 @@ def create_app(*, mars: Mars | None = None, api_token: str | None = None) -> Fas
             "claim to expose live tool traces or logs unless they are actually provided."
         )
         try:
+            engine = get_engine()
+            if payload.conversation_id:
+                conversation = engine.conversations.get_or_create(payload.conversation_id)
+                # The browser can restore a transcript after a server restart. Seed only a
+                # genuinely empty backend session; never trust client history over live state.
+                if not conversation.messages and payload.history:
+                    for item in payload.history:
+                        conversation.add(Message(role=item.role, content=item.content))
+            restored_history = (
+                [Message(role=item.role, content=item.content) for item in payload.history]
+                if not payload.conversation_id else None
+            )
             answer = engine.respond(
                 payload.message,
+                history=restored_history,
                 conversation_id=payload.conversation_id,
                 allowed_permissions={ToolPermission.READ},
                 extra_system_instructions=mode_instruction,
@@ -112,6 +158,8 @@ def create_app(*, mars: Mars | None = None, api_token: str | None = None) -> Fas
             ) from exc
         return ChatResponse(answer=answer, conversation_id=payload.conversation_id)
 
+    app.include_router(build_voice_router(get_engine))
+    app.include_router(build_voice_status_router())
     return app
 
 

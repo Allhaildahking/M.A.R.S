@@ -73,6 +73,8 @@ def test_gemini_uses_native_function_declarations_and_parses_calls() -> None:
     )
 
     config = client.models.calls[0]["config"]
+    assert "MARS was created by Destiny Growrich" in config.system_instruction
+    assert "answer it directly in the first sentence" in config.system_instruction
     declaration = config.tools[0].function_declarations[0]
     assert declaration.name == "web_search"
     assert declaration.parameters_json_schema["properties"]["query"]["type"] == "string"

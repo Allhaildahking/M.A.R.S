@@ -1,6 +1,7 @@
 from mars.tools import ToolPermission, ToolRegistry, ToolResult
 from mars.tools.research import (
     WebFetchTool,
+    WebResearchTool,
     WebSearchTool,
     _ReadableHTML,
     _validate_public_url,
@@ -23,8 +24,10 @@ def test_search_returns_source_urls_and_snippets() -> None:
         "result_count": 1,
         "results": [
             {
+                "source_id": "S1",
                 "title": "Official page",
                 "url": "https://example.com/docs",
+                "domain": "example.com",
                 "snippet": "Useful details",
             }
         ],
@@ -51,6 +54,7 @@ def test_search_errors_are_logged_without_query_or_exception_message(caplog) -> 
     assert "TimeoutError" in caplog.text
     assert private_query not in caplog.text
     assert "provider timed out" not in caplog.text
+    assert private_query not in (result.error or "")
 
 
 def test_fetch_tool_returns_page_content() -> None:
@@ -110,9 +114,10 @@ def test_web_research_tools_register_as_read_only() -> None:
     register_web_research_tools(registry)
 
     specs = {spec.name: spec for spec in registry.list_specs()}
-    assert set(specs) == {"web_search", "web_fetch"}
+    assert set(specs) == {"web_search", "web_fetch", "web_research"}
     assert specs["web_search"].permission == ToolPermission.READ
     assert specs["web_fetch"].permission == ToolPermission.READ
+    assert specs["web_research"].permission == ToolPermission.READ
 
 
 def test_web_search_requires_read_permission_through_registry() -> None:
@@ -120,5 +125,95 @@ def test_web_search_requires_read_permission_through_registry() -> None:
     registry.register(WebSearchTool(searcher=lambda query, limit: []))
 
     result = registry.execute("web_search", {"query": "testing"})
+    assert not result.success
+    assert "Permission denied" in (result.error or "")
+
+def test_search_normalizes_and_deduplicates_tracking_variants() -> None:
+    tool = WebSearchTool(
+        searcher=lambda query, limit: [
+            {
+                "title": "First result",
+                "href": "https://EXAMPLE.com/story?utm_source=feed&id=4#top",
+                "body": "First",
+            },
+            {
+                "title": "Duplicate",
+                "href": "https://example.com/story?id=4&utm_campaign=mail",
+                "body": "Duplicate",
+            },
+            {
+                "title": "Second source",
+                "href": "https://news.example.org/report?b=2&a=1",
+                "body": "Second",
+            },
+            {"title": "Unsafe", "href": "javascript:alert(1)", "body": "Ignore"},
+        ]
+    )
+    result = tool.execute({"query": "research", "max_results": 5})
+    assert result.success
+    assert result.output["result_count"] == 2
+    assert result.output["results"][0] == {
+        "source_id": "S1",
+        "title": "First result",
+        "url": "https://example.com/story?id=4",
+        "domain": "example.com",
+        "snippet": "First",
+    }
+    assert result.output["results"][1]["source_id"] == "S2"
+    assert result.output["results"][1]["url"] == "https://news.example.org/report?a=1&b=2"
+
+
+def test_search_skips_urls_with_credentials_or_nonstandard_ports() -> None:
+    tool = WebSearchTool(
+        searcher=lambda query, limit: [
+            {"title": "Credentials", "href": "https://user:pass@example.com/"},
+            {"title": "Port", "href": "https://example.com:8443/"},
+            {"title": "Valid", "href": "https://example.com/valid"},
+        ]
+    )
+    result = tool.execute({"query": "valid source"})
+    assert result.success
+    assert result.output["result_count"] == 1
+    assert result.output["results"][0]["title"] == "Valid"
+
+
+def test_combined_research_returns_labeled_fetched_evidence() -> None:
+    tool = WebResearchTool(
+        searcher=lambda query, limit: [
+            {
+                "title": "Official report",
+                "href": "https://example.com/report?utm_source=search",
+                "body": "A useful snippet.",
+            },
+            {
+                "title": "Second source",
+                "href": "https://news.example.org/story",
+                "body": "Another snippet.",
+            },
+        ],
+        fetcher=lambda url: {
+            "title": "Fetched " + url.split("/")[2],
+            "url": url,
+            "content": "Full readable evidence from the page.",
+        },
+    )
+    result = tool.execute({"query": "research this subject", "max_sources": 2})
+    assert result.success
+    assert result.output["source_count"] == 2
+    assert result.output["fetched_count"] == 2
+    assert [item["source_id"] for item in result.output["sources"]] == ["S1", "S2"]
+    assert result.output["sources"][0]["content"] == "Full readable evidence from the page."
+    assert result.output["sources"][0]["title"] == "Fetched example.com"
+
+
+def test_combined_research_respects_read_permission() -> None:
+    registry = ToolRegistry()
+    registry.register(
+        WebResearchTool(
+            searcher=lambda query, limit: [],
+            fetcher=lambda url: {},
+        )
+    )
+    result = registry.execute("web_research", {"query": "permission test"})
     assert not result.success
     assert "Permission denied" in (result.error or "")

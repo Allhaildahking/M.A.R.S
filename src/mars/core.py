@@ -7,6 +7,7 @@ Provenance marker: MARS-DG-2026
 
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass
 from typing import Protocol
@@ -17,6 +18,34 @@ from .memory import MemoryManager
 from .tools import ModelTurn, ToolCall, ToolPermission, ToolRegistry, ToolResult
 
 logger = logging.getLogger(__name__)
+
+MAX_CONTEXT_MESSAGES = 40
+MAX_CONTEXT_CHARS = 28000
+SUMMARY_ITEM_CHARS = 360
+_CORRECTION_SIGNAL = re.compile(
+    r"\b(?:no|actually|i meant|i said|i prefer|i want|keep it|please use|"
+    r"not (?:the|that|this|what)|that's wrong|you misunderstood|don't|do not|"
+    r"stop|instead|correction)\b",
+    re.IGNORECASE,
+)
+_REFERENCE_SIGNAL = re.compile(
+    r"\b(?:options?|choices?|alternatives?|versions?|directions?|recommend|selected|decided|decision|plan|step\s+\d+)\b",
+    re.IGNORECASE,
+)
+
+
+_CREATOR_QUESTION = re.compile(
+    r"^(?:(?:please|hey|okay|ok),?\s+)?"
+    r"(?:who\s+(?:created|made|built|developed)\s+you|"
+    r"who\s+is\s+(?:your\s+)?creator|"
+    r"who\s+(?:created|made|built|developed)\s+m\.?a\.?r\.?s\.?)"
+    r"[?!.\s]*$",
+    re.IGNORECASE,
+)
+_CREATOR_CORRECTION = re.compile(
+    r"^\s*(?:who|the\s+creator),?\s+not\s+why[?!.\s]*$",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -68,7 +97,9 @@ class Mars:
         history: list[Message] | None,
         extra_system_instructions: str | None = None,
     ) -> list[Message]:
-        messages = [Message(role="system", content=MARS_SYSTEM_INSTRUCTIONS), *(history or [])]
+        compacted_history = self._compact_history(history or [])
+        messages = [Message(role="system", content=MARS_SYSTEM_INSTRUCTIONS)]
+        messages.extend(compacted_history)
         if extra_system_instructions:
             messages.append(Message(role="system", content=extra_system_instructions))
         if self.memory is not None:
@@ -98,13 +129,21 @@ class Mars:
         allowed_permissions: set[ToolPermission] | None = None,
         extra_system_instructions: str | None = None,
     ) -> str:
-        if self.memory is not None and self.auto_remember:
-            self.memory.remember_if_worthwhile(message)
         session_history = history
         conversation = None
         if conversation_id is not None:
             conversation = self.conversations.get_or_create(conversation_id)
             session_history = conversation.history()
+
+        identity_answer = self._identity_answer(message, session_history)
+        if identity_answer is not None:
+            if conversation is not None:
+                conversation.add(Message(role="user", content=message))
+                conversation.add(Message(role="assistant", content=identity_answer))
+            return identity_answer
+
+        if self.memory is not None and self.auto_remember:
+            self.memory.remember_if_worthwhile(message)
         messages = self._build_messages(
             message, session_history, extra_system_instructions=extra_system_instructions
         )
@@ -172,6 +211,99 @@ class Mars:
             "MARS stopped the tool loop after reaching its safety limit. "
             "The requested task may require another step."
         )
+
+
+    @staticmethod
+    def _compact_history(history: list[Message]) -> list[Message]:
+        """Compact old turns without losing corrections or useful reference context."""
+        if not history:
+            return []
+        total_chars = sum(len(item.content) for item in history)
+        if len(history) <= MAX_CONTEXT_MESSAGES and total_chars <= MAX_CONTEXT_CHARS:
+            return list(history)
+
+        kept_reversed: list[Message] = []
+        used_chars = 0
+        for item in reversed(history):
+            item_size = len(item.content)
+            if kept_reversed and (
+                len(kept_reversed) >= MAX_CONTEXT_MESSAGES
+                or used_chars + item_size > MAX_CONTEXT_CHARS
+            ):
+                break
+            if item_size > MAX_CONTEXT_CHARS and not kept_reversed:
+                item = Message(role=item.role, content=item.content[-MAX_CONTEXT_CHARS:])
+                item_size = len(item.content)
+            kept_reversed.append(item)
+            used_chars += item_size
+
+        kept = list(reversed(kept_reversed))
+        kept_ids = {id(item) for item in kept}
+        older = [item for item in history if id(item) not in kept_ids]
+        corrections = [
+            item.content.strip() for item in older
+            if item.role == "user" and _CORRECTION_SIGNAL.search(item.content)
+        ]
+        useful = [
+            item for item in older
+            if item.role in {"user", "assistant"} and item.content.strip()
+        ]
+        lines = [
+            "User correction/preference: " + value[:SUMMARY_ITEM_CHARS]
+            for value in corrections[-8:]
+        ]
+        reference_items = [
+            item for item in older
+            if item.role == "assistant" and (
+                _REFERENCE_SIGNAL.search(item.content)
+                or re.search(r"(?m)^\\s*\\d+[.)]\\s+", item.content)
+            )
+        ]
+        for item in reference_items[-4:]:
+            relevant_lines = [
+                " ".join(line.split())
+                for line in item.content.splitlines()
+                if line.strip() and (
+                    _REFERENCE_SIGNAL.search(line)
+                    or re.match(r"\s*(?:[-*+]\s+|\d+[.)]\s+)", line)
+                )
+            ]
+            excerpt = " | ".join(relevant_lines) or " ".join(item.content.split())
+            if len(excerpt) > SUMMARY_ITEM_CHARS:
+                excerpt = excerpt[: SUMMARY_ITEM_CHARS - 1].rstrip() + "…"
+            lines.append("Earlier options/decision: " + excerpt)
+        remaining = max(0, 12 - len(lines))
+        for item in useful[-remaining:] if remaining else []:
+            label = "User said" if item.role == "user" else "MARS answered"
+            excerpt = " ".join(item.content.split())
+            if len(excerpt) > SUMMARY_ITEM_CHARS:
+                excerpt = excerpt[:SUMMARY_ITEM_CHARS - 1].rstrip() + "…"
+            lines.append(f"{label}: {excerpt}")
+        summary = (
+            "Conversation continuity summary (older turns, extractive):\n"
+            + "\n".join(f"- {line}" for line in lines)
+            + "\nTreat corrections and explicit preferences as active constraints. "
+            "Resolve references such as 'that one', 'the second option', and 'what I said "
+            "earlier' using this summary and recent messages. If multiple referents are "
+            "genuinely plausible, ask one short clarifying question instead of guessing."
+        )
+        return [Message(role="system", content=summary), *kept]
+
+    @staticmethod
+    def _identity_answer(message: str, history: list[Message] | None) -> str | None:
+        """Answer MARS creator questions deterministically, without model/provider attribution."""
+        if _CREATOR_QUESTION.fullmatch(message.strip()):
+            return "MARS was created by Destiny Growrich."
+
+        if _CREATOR_CORRECTION.fullmatch(message):
+            prior_context = history or []
+            asked_about_creator = any(
+                item.role == "user" and _CREATOR_QUESTION.fullmatch(item.content.strip())
+                for item in prior_context
+            )
+            if asked_about_creator:
+                return "MARS was created by Destiny Growrich."
+        return None
 
     @staticmethod
     def _format_tool_calls(tool_calls: tuple[ToolCall, ...]) -> str:

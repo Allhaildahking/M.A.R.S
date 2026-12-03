@@ -22,13 +22,66 @@ Core principles:
 ## Implemented capabilities
 
 - Structured model-driven tool loop with permission enforcement
-- Long-term memory and short-term conversation sessions
-- Read-only web search returning titles, snippets, and source URLs
+- Long-term memory and bounded short-term conversation sessions (500-session cap, 2-hour idle expiry, least-recently-used eviction, 120-message transcript cap)
+- Conversation-aware context compaction that preserves recent turns, older topic references, and explicit user corrections (pinned across transcript eviction)
+- Browser transcript restoration after backend session loss, with server-side conversation state taking precedence when available
+- Shared web/voice reasoning and continuity policy, with bounded voice transcript retention
+- Separate browser chat history, new-chat switching, and transcript persistence
+- Safe Markdown rendering for assistant replies, including headings, emphasis, lists, links, quotes, and fenced code
+- Read-only web search returning normalized, deduplicated, labeled sources
+- Combined multi-source research: search, deduplicate, and fetch up to three public pages in one bounded tool call
 - Public web-page retrieval with readable text extraction and content limits
 - Network safety checks that reject private/local hosts and unsafe redirects
 - End-to-end automated tests for search, page retrieval, and source-cited responses
 - Validated task-plan drafting with dependency and cycle checks
+- Default API capability registry exposes research and task-planning tools to both web and voice
+  interfaces under the same read-only permission boundary
 - Persistent task-plan lifecycle with dependency readiness, explicit approval gates, and step status tracking; lifecycle updates never execute external actions
+
+## Chat workspace and conversation continuity
+
+The Next.js workspace keeps the composer anchored while the transcript scrolls independently.
+Chat history is stored per conversation in browser storage, with separate new-chat and reopen
+behaviour. The UI restores the previous transcript and sends a bounded 80-message history window, prioritizing older user corrections so a
+new backend process can rehydrate an otherwise empty session. Existing live backend history is
+never overwritten by stale browser content.
+
+The core reasoning boundary applies the same continuity policy to web and voice: recent turns
+are retained, older turns are compacted into an extractive summary, and user corrections are
+carried forward as active constraints. Conversation storage is bounded to 120 messages per
+session; model context is bounded to 40 messages / 28,000 characters before summarization.
+Ambiguous references are clarified rather than silently guessed. Assistant text replies are
+rendered as safe Markdown; voice responses retain a speech-first instruction set.
+
+### Durable conversation storage (optional)
+
+The API can use `SQLiteConversationStore` instead of process-local conversation memory.
+Set `MARS_CONVERSATION_DB_PATH` to a file path on persistent storage, for example:
+
+```dotenv
+MARS_CONVERSATION_DB_PATH=/var/data/mars-conversations.db
+```
+
+On Render, attach a persistent disk and mount it at `/var/data` before setting this
+environment variable. Without the variable, MARS keeps the existing in-memory store.
+A database file on an ephemeral container filesystem will still be lost when that
+container is replaced.
+
+This SQLite option is for a **single backend instance** with a persistent disk. Do not
+share the SQLite file across multiple instances; use a managed PostgreSQL database for
+multi-instance scaling. Conversation IDs are session identifiers, not user accounts or
+an authorization boundary. Keep the current single-user/private deployment model until
+per-user session isolation is implemented. This change does not add sign-in, sign-up,
+or deploy any storage configuration.
+
+## Identity and response contract
+
+MARS is the product; its underlying model provider is not its creator. The canonical project
+creator attribution is **Destiny Growrich**. Creator questions such as "Who created you?" are
+answered deterministically by the application boundary, without a model call or tool invocation.
+The response contract also instructs the model to answer the exact question first, distinguish
+creator from model provider, and avoid generic conversational closings. Regression tests cover
+the direct identity path, correction handling, and the API response.
 
 ## Run locally
 
@@ -195,6 +248,35 @@ print(answer)
 ```
 
 The caller must explicitly grant read permission before MARS can use web tools.
+
+## Verification
+
+Run the backend checks from the repository root:
+
+```bash
+python -m pip install -e ".[dev]"
+ruff check .
+pytest --cov=mars --cov-report=term-missing --cov-fail-under=80
+```
+
+Run the dashboard browser tests from `frontend/`:
+
+```bash
+npm install
+npx playwright install chromium
+npm run test:e2e
+```
+
+The Playwright suite covers chat creation, persistence across reloads, reopening and deletion,
+Markdown rendering, transcript/composer scroll separation, and delayed replies during chat
+switching. CI installs Chromium and runs these checks alongside the backend suite, production
+build, and dependency audit.
+
+The voice tests use signed Twilio-compatible requests and a local WebSocket test client. They
+verify request signatures, TwiML generation, caller prompt handling, reconnect continuity,
+interrupt behavior, bounded speech output, and safe cleanup. They do not replace a real phone
+call through Twilio; live carrier, number, webhook, and Conversation Relay verification remains
+a separate deployment check.
 
 ## Planned capabilities
 

@@ -14,7 +14,13 @@ from .planning import (
     validate_task_plan,
 )
 from .registry import ToolRegistry
-from .research import WebFetchTool, WebSearchTool, fetch_public_page, register_web_research_tools
+from .research import (
+    WebFetchTool,
+    WebResearchTool,
+    WebSearchTool,
+    fetch_public_page,
+    register_web_research_tools,
+)
 from .task_state import TaskPlanStore
 
 __all__ = [
@@ -32,6 +38,7 @@ __all__ = [
     "register_planning_tools",
     "validate_task_plan",
     "WebFetchTool",
+    "WebResearchTool",
     "WebSearchTool",
     "fetch_public_page",
     "register_web_research_tools",
