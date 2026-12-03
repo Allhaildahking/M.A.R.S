@@ -19,6 +19,15 @@ from .tools import ModelTurn, ToolCall, ToolPermission, ToolRegistry, ToolResult
 
 logger = logging.getLogger(__name__)
 
+MAX_CONTEXT_MESSAGES = 40
+MAX_CONTEXT_CHARS = 28000
+SUMMARY_ITEM_CHARS = 360
+_CORRECTION_SIGNAL = re.compile(
+    r"\b(?:no[, ]|i meant|i said|not that|not what|that's wrong|"
+    r"you misunderstood|don't do|do not do|stop doing|instead|correction:)\b",
+    re.IGNORECASE,
+)
+
 
 _CREATOR_QUESTION = re.compile(
     r"^(?:(?:please|hey|okay|ok),?\s+)?"
@@ -83,7 +92,9 @@ class Mars:
         history: list[Message] | None,
         extra_system_instructions: str | None = None,
     ) -> list[Message]:
-        messages = [Message(role="system", content=MARS_SYSTEM_INSTRUCTIONS), *(history or [])]
+        compacted_history = self._compact_history(history or [])
+        messages = [Message(role="system", content=MARS_SYSTEM_INSTRUCTIONS)]
+        messages.extend(compacted_history)
         if extra_system_instructions:
             messages.append(Message(role="system", content=extra_system_instructions))
         if self.memory is not None:
@@ -195,6 +206,63 @@ class Mars:
             "MARS stopped the tool loop after reaching its safety limit. "
             "The requested task may require another step."
         )
+
+
+    @staticmethod
+    def _compact_history(history: list[Message]) -> list[Message]:
+        """Compact old turns without losing corrections or useful reference context."""
+        if not history:
+            return []
+        total_chars = sum(len(item.content) for item in history)
+        if len(history) <= MAX_CONTEXT_MESSAGES and total_chars <= MAX_CONTEXT_CHARS:
+            return list(history)
+
+        kept_reversed: list[Message] = []
+        used_chars = 0
+        for item in reversed(history):
+            item_size = len(item.content)
+            if kept_reversed and (
+                len(kept_reversed) >= MAX_CONTEXT_MESSAGES
+                or used_chars + item_size > MAX_CONTEXT_CHARS
+            ):
+                break
+            if item_size > MAX_CONTEXT_CHARS and not kept_reversed:
+                item = Message(role=item.role, content=item.content[-MAX_CONTEXT_CHARS:])
+                item_size = len(item.content)
+            kept_reversed.append(item)
+            used_chars += item_size
+
+        kept = list(reversed(kept_reversed))
+        kept_ids = {id(item) for item in kept}
+        older = [item for item in history if id(item) not in kept_ids]
+        corrections = [
+            item.content.strip() for item in older
+            if item.role == "user" and _CORRECTION_SIGNAL.search(item.content)
+        ]
+        useful = [
+            item for item in older
+            if item.role in {"user", "assistant"} and item.content.strip()
+        ]
+        lines = [
+            "User correction/preference: " + value[:SUMMARY_ITEM_CHARS]
+            for value in corrections[-8:]
+        ]
+        remaining = max(0, 12 - len(lines))
+        for item in useful[-remaining:] if remaining else []:
+            label = "User said" if item.role == "user" else "MARS answered"
+            excerpt = " ".join(item.content.split())
+            if len(excerpt) > SUMMARY_ITEM_CHARS:
+                excerpt = excerpt[:SUMMARY_ITEM_CHARS - 1].rstrip() + "…"
+            lines.append(f"{label}: {excerpt}")
+        summary = (
+            "Conversation continuity summary (older turns, extractive):\n"
+            + "\n".join(f"- {line}" for line in lines)
+            + "\nTreat corrections and explicit preferences as active constraints. "
+            "Resolve references such as 'that one', 'the second option', and 'what I said "
+            "earlier' using this summary and recent messages. If multiple referents are "
+            "genuinely plausible, ask one short clarifying question instead of guessing."
+        )
+        return [Message(role="system", content=summary), *kept]
 
     @staticmethod
     def _identity_answer(message: str, history: list[Message] | None) -> str | None:
