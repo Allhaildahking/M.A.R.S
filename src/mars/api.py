@@ -37,7 +37,7 @@ class ChatHistoryMessage(BaseModel):
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     conversation_id: str | None = Field(default=None, max_length=128)
-    history: list[ChatHistoryMessage] = Field(default_factory=list, max_length=24)
+    history: list[ChatHistoryMessage] = Field(default_factory=list, max_length=80)
     mode: Literal["standard", "dev"] = "standard"
 
     @field_validator("message")
