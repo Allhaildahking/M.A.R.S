@@ -54,6 +54,8 @@ export default function HomePage() {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const conversationRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
+  const activeChatIdRef = useRef("");
+  activeChatIdRef.current = currentChatId;
 
   useEffect(() => {
     let restored: ChatEntry[] = [];
@@ -169,7 +171,7 @@ export default function HomePage() {
       ? { ...chat, messages: [...chat.messages, item], title: titleFrom([...chat.messages, item]), updatedAt: Date.now() }
       : chat,
     ));
-    if (currentChatId === chatId) setMessages((current) => [...current, item]);
+    if (activeChatIdRef.current === chatId) setMessages((current) => [...current, item]);
   }
 
   async function sendPrompt(event?: FormEvent<HTMLFormElement>, suggested?: string) {
