@@ -129,9 +129,21 @@ def test_web_search_requires_read_permission_through_registry() -> None:
 def test_search_normalizes_and_deduplicates_tracking_variants() -> None:
     tool = WebSearchTool(
         searcher=lambda query, limit: [
-            {"title": "First result", "href": "https://EXAMPLE.com/story?utm_source=feed&id=4#top", "body": "First"},
-            {"title": "Duplicate", "href": "https://example.com/story?id=4&utm_campaign=mail", "body": "Duplicate"},
-            {"title": "Second source", "href": "https://news.example.org/report?b=2&a=1", "body": "Second"},
+            {
+                "title": "First result",
+                "href": "https://EXAMPLE.com/story?utm_source=feed&id=4#top",
+                "body": "First",
+            },
+            {
+                "title": "Duplicate",
+                "href": "https://example.com/story?id=4&utm_campaign=mail",
+                "body": "Duplicate",
+            },
+            {
+                "title": "Second source",
+                "href": "https://news.example.org/report?b=2&a=1",
+                "body": "Second",
+            },
             {"title": "Unsafe", "href": "javascript:alert(1)", "body": "Ignore"},
         ]
     )
