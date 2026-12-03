@@ -56,4 +56,4 @@ def test_chat_rejects_blank_message() -> None:
 def test_default_registry_exposes_research_and_task_planning_tools() -> None:
     names = {spec.name for spec in _build_tool_registry().list_specs()}
 
-    assert {"web_search", "web_fetch", "create_task_plan"} <= names
+    assert {"web_search", "web_fetch", "web_research", "create_task_plan"} <= names
