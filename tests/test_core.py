@@ -4,7 +4,14 @@ from dataclasses import dataclass
 from mars.core import Mars, Message
 from mars.memory import MemoryManager, SQLiteMemoryStore
 from mars.providers import EchoProvider
-from mars.tools import ModelTurn, ToolCall, ToolPermission, ToolResult, ToolSpec
+from mars.tools import (
+    CreateTaskPlanTool,
+    ModelTurn,
+    ToolCall,
+    ToolPermission,
+    ToolResult,
+    ToolSpec,
+)
 
 
 @dataclass
@@ -203,3 +210,47 @@ def test_mars_keeps_conversations_isolated() -> None:
 
     assert len(provider.seen_messages[1]) == 2
     assert provider.seen_messages[1][1].content == "second"
+
+
+
+def test_mars_can_draft_a_dependency_aware_plan_through_tool_loop() -> None:
+    plan_arguments = {
+        "goal": "Prepare a research brief",
+        "steps": [
+            {
+                "id": "collect",
+                "title": "Collect sources",
+                "description": "Find relevant primary sources.",
+            },
+            {
+                "id": "synthesize",
+                "title": "Synthesize findings",
+                "description": "Compare evidence and note uncertainty.",
+                "depends_on": ["collect"],
+            },
+        ],
+    }
+    provider = AgentProvider(
+        [
+            ModelTurn(
+                tool_calls=(
+                    ToolCall(name="create_task_plan", arguments=plan_arguments),
+                )
+            ),
+            ModelTurn(text="I drafted a two-step research plan. Nothing has been executed."),
+        ]
+    )
+    mars = Mars(provider)
+    mars.tools.register(CreateTaskPlanTool())
+
+    answer = mars.respond(
+        "Plan a research brief with source collection before synthesis.",
+        allowed_permissions={ToolPermission.READ},
+    )
+
+    assert "Nothing has been executed" in answer
+    tool_result = provider.seen_messages[1][-1]
+    assert tool_result.role == "tool"
+    assert "approval_gated" not in tool_result.content
+    assert '"execution_policy": "plan_only"' in tool_result.content
+    assert '"depends_on": ["collect"]' in tool_result.content
