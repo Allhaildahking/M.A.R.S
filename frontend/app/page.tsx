@@ -15,6 +15,7 @@ type ChatEntry = {
 const CHATS_STORAGE_KEY = "mars.chats.v2";
 const CURRENT_CHAT_KEY = "mars.currentChatId.v2";
 const LEGACY_CHAT_KEY = "mars.currentChat.v1";
+const MAX_HISTORY_MESSAGES = 80;
 const LEGACY_CONVERSATION_KEY = "mars.conversationId.v1";
 
 const suggestions = [
@@ -177,7 +178,7 @@ export default function HomePage() {
     if (!value || sending || !currentChatId) return;
 
     const requestChatId = currentChatId;
-    const outgoingHistory = messages.slice(-24);
+    const outgoingHistory = messages.slice(-MAX_HISTORY_MESSAGES);
     stickToBottom.current = true;
     setPrompt("");
     appendToChat(requestChatId, { role: "user", content: value });
