@@ -310,3 +310,45 @@ def test_conversation_relay_recovers_after_malformed_event(monkeypatch) -> None:
 
     assert reply["type"] == "text"
     assert "Are you still there?" in reply["token"]
+
+
+def test_incoming_call_accepts_signed_twilio_form_payload(monkeypatch) -> None:
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "test-twilio-token")
+    monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://voice.example.test")
+    url = "https://voice.example.test/voice/incoming"
+    form = {
+        "CallSid": "CA1234567890",
+        "From": "+15551234567",
+        "To": "+15557654321",
+        "CallStatus": "ringing",
+    }
+    signature = RequestValidator("test-twilio-token").compute_signature(url, form)
+    client = TestClient(create_app(mars=Mars(provider=EchoProvider())))
+
+    response = client.post(
+        "/voice/incoming",
+        data=form,
+        headers={"X-Twilio-Signature": signature},
+    )
+
+    assert response.status_code == 200
+    assert "<ConversationRelay" in response.text
+
+
+def test_websocket_signature_includes_query_string(monkeypatch) -> None:
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "test-twilio-token")
+    monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://voice.example.test")
+    url = "wss://voice.example.test/voice/ws?transport=relay"
+    headers = signed_headers(url)
+    client = TestClient(create_app(mars=Mars(provider=EchoProvider())))
+
+    with client.websocket_connect("/voice/ws?transport=relay", headers=headers) as websocket:
+        websocket.send_json({"type": "setup", "sessionId": "query-signed-session"})
+        websocket.send_json({
+            "type": "prompt",
+            "voicePrompt": "Signed query is accepted.",
+            "last": True,
+        })
+        reply = websocket.receive_json()
+
+    assert "Signed query is accepted." in reply["token"]
