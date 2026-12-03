@@ -24,7 +24,7 @@ MAX_CONTEXT_CHARS = 28000
 SUMMARY_ITEM_CHARS = 360
 _CORRECTION_SIGNAL = re.compile(
     r"\b(?:no[, ]|i meant|i said|not that|not what|that's wrong|"
-    r"you misunderstood|don't do|do not do|stop doing|instead|correction:)\b",
+    r"you misunderstood|don't|do not|stop|instead|correction)\b",
     re.IGNORECASE,
 )
 
