@@ -10,7 +10,10 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
+import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
 from xml.sax.saxutils import quoteattr
 
@@ -21,10 +24,6 @@ from twilio.request_validator import RequestValidator
 
 from .core import Mars
 from .tools import ToolPermission
-
-import threading
-import time
-from dataclasses import dataclass
 
 
 @dataclass
