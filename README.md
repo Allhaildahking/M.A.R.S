@@ -23,7 +23,8 @@ Core principles:
 
 - Structured model-driven tool loop with permission enforcement
 - Long-term memory and short-term conversation sessions
-- Read-only web search returning titles, snippets, and source URLs
+- Read-only web search returning normalized, deduplicated, labeled sources
+- Combined multi-source research: search, deduplicate, and fetch up to three public pages in one bounded tool call
 - Public web-page retrieval with readable text extraction and content limits
 - Network safety checks that reject private/local hosts and unsafe redirects
 - End-to-end automated tests for search, page retrieval, and source-cited responses
