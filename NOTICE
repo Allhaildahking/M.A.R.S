@@ -11,8 +11,13 @@ The MARS source tree is original project work maintained in this repository.
 The provenance marker above is intentionally repeated in source metadata to make
 the project's origin and repository history easier to identify.
 
-This notice does not grant any license or additional permission to use, copy,
-modify, distribute, or commercialize the software. A separate license will
-define those permissions when one is selected.
+M.A.R.S. is subject to the M.A.R.S. Controlled Personal-Use License in the
+repository-root LICENSE file. That licence permits individual private,
+non-commercial evaluation and personal use only, subject to its conditions,
+including visible attribution in every running installation. It does not
+authorize redistribution, commercial use, hosted-service use, or sharing
+modified copies without separate prior written permission from the owner.
 
-Third-party dependencies remain subject to their own licenses.
+This notice is a provenance statement and does not replace or expand the
+permissions in LICENSE. Third-party dependencies remain subject to their own
+licenses and terms.
