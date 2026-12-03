@@ -7,6 +7,7 @@ Provenance marker: MARS-DG-2026
 
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass
 from typing import Protocol
@@ -17,6 +18,20 @@ from .memory import MemoryManager
 from .tools import ModelTurn, ToolCall, ToolPermission, ToolRegistry, ToolResult
 
 logger = logging.getLogger(__name__)
+
+
+_CREATOR_QUESTION = re.compile(
+    r"^(?:(?:please|hey|okay|ok),?\\s+)?"
+    r"(?:who\\s+(?:created|made|built|developed)\\s+you|"
+    r"who\\s+is\\s+(?:your\\s+)?creator|"
+    r"who\\s+(?:created|made|built|developed)\\s+m\\.?a\\.?r\\.?s\\.?)"
+    r"[?!.\\s]*$",
+    re.IGNORECASE,
+)
+_CREATOR_CORRECTION = re.compile(
+    r"^\\s*(?:who|the\\s+creator),?\\s+not\\s+why[?!.\\s]*$",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -98,13 +113,21 @@ class Mars:
         allowed_permissions: set[ToolPermission] | None = None,
         extra_system_instructions: str | None = None,
     ) -> str:
-        if self.memory is not None and self.auto_remember:
-            self.memory.remember_if_worthwhile(message)
         session_history = history
         conversation = None
         if conversation_id is not None:
             conversation = self.conversations.get_or_create(conversation_id)
             session_history = conversation.history()
+
+        identity_answer = self._identity_answer(message, session_history)
+        if identity_answer is not None:
+            if conversation is not None:
+                conversation.add(Message(role="user", content=message))
+                conversation.add(Message(role="assistant", content=identity_answer))
+            return identity_answer
+
+        if self.memory is not None and self.auto_remember:
+            self.memory.remember_if_worthwhile(message)
         messages = self._build_messages(
             message, session_history, extra_system_instructions=extra_system_instructions
         )
@@ -172,6 +195,22 @@ class Mars:
             "MARS stopped the tool loop after reaching its safety limit. "
             "The requested task may require another step."
         )
+
+    @staticmethod
+    def _identity_answer(message: str, history: list[Message] | None) -> str | None:
+        """Answer MARS creator questions deterministically, without model/provider attribution."""
+        if _CREATOR_QUESTION.fullmatch(message.strip()):
+            return "MARS was created by Destiny Growrich."
+
+        if _CREATOR_CORRECTION.fullmatch(message):
+            prior_context = history or []
+            asked_about_creator = any(
+                item.role == "user" and _CREATOR_QUESTION.fullmatch(item.content.strip())
+                for item in prior_context
+            )
+            if asked_about_creator:
+                return "MARS was created by Destiny Growrich."
+        return None
 
     @staticmethod
     def _format_tool_calls(tool_calls: tuple[ToolCall, ...]) -> str:
