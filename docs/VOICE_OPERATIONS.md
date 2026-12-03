@@ -82,3 +82,22 @@ Voice context is limited to the most recent 24 messages (12 user/assistant turns
 each completed response. This bounds model context growth during long calls. These
 limits are process-local and are not a substitute for shared session storage in a
 multi-instance deployment. Render restarts still discard active call history.
+
+
+## Shared M.A.R.S. capabilities
+
+The web chat and Conversation Relay adapter both call the same `Mars.respond()`
+reasoning boundary and receive the same default tool registry. That registry includes
+read-only public web search, public-page retrieval, and dependency-aware task-plan
+drafting. The voice interface does not use a separate or reduced reasoning engine.
+
+The `create_task_plan` capability validates a proposed goal, step descriptions,
+dependencies, and dependency cycles. It returns a `plan_only` result; it does not
+start steps, modify external systems, publish content, trade, or authorize actions.
+The model is instructed to use it for complex multi-step requests when a structured
+plan improves reliability.
+
+Both interfaces currently grant only `ToolPermission.READ`. Any future write or
+execution capability must have a separate permission boundary, explicit approval,
+and its own tests. A plan step marked as requiring approval is not itself an
+authorization to execute that step.
