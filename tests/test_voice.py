@@ -4,8 +4,10 @@ from starlette.websockets import WebSocketDisconnect
 from twilio.request_validator import RequestValidator
 
 from mars.api import create_app
-from mars.core import Mars
+from mars.conversation import Conversation
+from mars.core import Mars, Message
 from mars.providers import EchoProvider
+from mars.voice import VoiceSessionRegistry
 
 
 def signed_headers(url: str, token: str = "test-twilio-token") -> dict[str, str]:
@@ -118,8 +120,6 @@ def test_end_event_clears_voice_conversation(monkeypatch) -> None:
 
 
 def test_voice_session_registry_bounds_and_expires_sessions() -> None:
-    from mars.voice import VoiceSessionRegistry
-
     registry = VoiceSessionRegistry(max_sessions=1, idle_ttl_seconds=10)
     assert not registry.start("")
     assert registry.start("call-1", now=100)
@@ -130,10 +130,6 @@ def test_voice_session_registry_bounds_and_expires_sessions() -> None:
 
 
 def test_voice_session_registry_trims_old_complete_turns() -> None:
-    from mars.conversation import Conversation
-    from mars.core import Message
-    from mars.voice import VoiceSessionRegistry
-
     registry = VoiceSessionRegistry(max_history_messages=4)
     conversation = Conversation(
         id="call-1",
