@@ -19,8 +19,8 @@ from .tools import ModelTurn, ToolCall
 logger = logging.getLogger(__name__)
 TRANSIENT_PROVIDER_STATUS_CODES = {429, 500, 502, 503, 504}
 LIVE_RESEARCH_PATTERN = re.compile(
-    r"\b(latest|recent|current|today|breaking|live|up.to.date|news|press releases?|"
-    r"recent developments|this week)\b",
+    r"\\b(latest|recent|current|today|breaking|live|up.to.date|news|press releases?|"
+    r"recent developments|this week)\\b",
     re.IGNORECASE,
 )
 
@@ -64,7 +64,7 @@ class GeminiProvider:
         instructions = [
             message.content for message in messages if message.role == "system"
         ]
-        return "\n\n".join(instructions) or None
+        return "\\n\\n".join(instructions) or None
 
     def _contents(self, messages: list[Message]) -> list[types.Content]:
         contents: list[types.Content] = []
@@ -187,7 +187,12 @@ class GeminiProvider:
         tool_specs: list[dict[str, object]],
     ) -> ModelTurn:
         tool_instructions = (
-            "You are MARS, a general-purpose assistant. Use the available tools when needed. "
+            "You are MARS. Follow the system identity and attribution instructions exactly: "
+            "MARS was created by Destiny Growrich, not by its underlying model provider. "
+            "Distinguish the creator of MARS from the provider of its model. Identify the "
+            "user's exact question and answer it directly in the first sentence; do not replace "
+            "a who-question with a capabilities description. Be concise and do not add generic "
+            "greetings or closing invitations. Use the available tools when needed. "
             "For requests asking for recent, current, latest, live, or up-to-date information, "
             "use web_search and base factual claims on returned sources. Never invent sources. "
             "For complex multi-step requests, use create_task_plan to draft a dependency-aware "
@@ -210,7 +215,7 @@ class GeminiProvider:
                     )
                 )
         config = types.GenerateContentConfig(
-            system_instruction="\n\n".join(
+            system_instruction="\\n\\n".join(
                 instruction
                 for instruction in (
                     self._system_instruction(messages),
