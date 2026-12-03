@@ -18,7 +18,7 @@ test("sends a message, restores chat history, reopens and deletes a chat", async
   await page.getByRole("button", { name: "Send message" }).click();
 
   await expect(page.getByText("The dark interface is saved.")).toBeVisible();
-  const savedChat = page.getByRole("button", { name: "Remember the dark interface" });
+  const savedChat = page.locator(".history-open").filter({ hasText: "Remember the dark interface" });
   await expect(savedChat).toBeVisible();
 
   await page.getByRole("button", { name: "New chat" }).first().click();
@@ -26,11 +26,11 @@ test("sends a message, restores chat history, reopens and deletes a chat", async
   await expect(page.getByText("What are we working on?")).toBeVisible();
 
   await page.reload();
-  await page.getByRole("button", { name: "Remember the dark interface" }).click();
+  await page.locator(".history-open").filter({ hasText: "Remember the dark interface" }).click();
   await expect(page.getByText("The dark interface is saved.")).toBeVisible();
 
   await page.getByRole("button", { name: "Delete Remember the dark interface" }).click();
-  await expect(page.getByRole("button", { name: "Remember the dark interface" })).toHaveCount(0);
+  await expect(page.locator(".history-open").filter({ hasText: "Remember the dark interface" })).toHaveCount(0);
 });
 
 test("renders assistant Markdown as formatted content", async ({ page }) => {
@@ -90,6 +90,6 @@ test("keeps a delayed reply in the chat that started the request", async ({ page
   await page.getByRole("button", { name: "New chat" }).first().click();
 
   await expect(page.getByText("What are we working on?")).toBeVisible();
-  await page.getByRole("button", { name: "First chat request" }).click();
+  await page.locator(".history-open").filter({ hasText: "First chat request" }).click();
   await expect(page.getByText("Reply belongs to the first chat.")).toBeVisible();
 });
