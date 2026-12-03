@@ -1,7 +1,12 @@
 import { expect, test } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => window.localStorage.clear());
+  await page.addInitScript(() => {
+    if (window.sessionStorage.getItem("mars.e2e.initialized") !== "1") {
+      window.localStorage.clear();
+      window.sessionStorage.setItem("mars.e2e.initialized", "1");
+    }
+  });
   await page.route("**/api/health", (route) =>
     route.fulfill({ json: { status: "ok", service: "mars-api" } }),
   );
@@ -51,7 +56,8 @@ test("renders assistant Markdown as formatted content", async ({ page }) => {
 });
 
 test("keeps the composer fixed while the transcript scrolls", async ({ page }) => {
-  await page.addInitScript(() => {
+  await page.goto("/");
+  await page.evaluate(() => {
     const messages = Array.from({ length: 48 }, (_, index) => ({
       role: index % 2 === 0 ? "user" : "assistant",
       content: `Long history message ${index}. ${"Additional transcript content. ".repeat(12)}`,
@@ -61,7 +67,7 @@ test("keeps the composer fixed while the transcript scrolls", async ({ page }) =
     ]));
     window.localStorage.setItem("mars.currentChatId.v2", "long-chat");
   });
-  await page.goto("/");
+  await page.reload();
   const transcript = page.locator(".conversation");
   const composer = page.locator(".composer-wrap");
   await expect(page.getByText("Long history message 47.", { exact: false })).toBeVisible();
