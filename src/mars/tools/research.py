@@ -147,6 +147,36 @@ def fetch_public_page(
     return {"title": title[:300], "url": final_url, "content": text[:20_000]}
 
 
+def _normalize_result_url(url: str) -> tuple[str, str] | None:
+    """Normalize a search URL and return its canonical URL and registrable host label."""
+    try:
+        parsed = urllib.parse.urlsplit(url.strip())
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+            return None
+        if parsed.username or parsed.password:
+            return None
+        hostname = parsed.hostname.rstrip(".").lower()
+        if hostname == "localhost" or hostname.endswith((".localhost", ".local")):
+            return None
+        port = parsed.port
+        if port is not None and port not in {80, 443}:
+            return None
+        netloc = hostname
+        if port and not ((parsed.scheme.lower() == "http" and port == 80) or (parsed.scheme.lower() == "https" and port == 443)):
+            netloc = f"{hostname}:{port}"
+        tracking = {"gclid", "fbclid", "mc_cid", "mc_eid"}
+        query_items = [
+            (key, value)
+            for key, value in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+            if key.lower() not in tracking and not key.lower().startswith("utm_")
+        ]
+        query_items.sort()
+        canonical = urllib.parse.urlunsplit((parsed.scheme.lower(), netloc, parsed.path or "/", urllib.parse.urlencode(query_items), ""))
+        return canonical, hostname
+    except ValueError:
+        return None
+
+
 class WebSearchTool:
     """Search the public web and return source titles, snippets, and URLs."""
 
@@ -199,18 +229,29 @@ class WebSearchTool:
         try:
             raw_results = self._searcher(query.strip(), limit)
             results = []
-            for item in raw_results[:limit]:
+            seen_urls: set[str] = set()
+            for item in raw_results:
                 url = str(item.get("href") or item.get("url") or "").strip()
                 title = str(item.get("title") or "").strip()
                 snippet = str(item.get("body") or item.get("snippet") or "").strip()
-                if url.startswith(("https://", "http://")) and title:
-                    results.append(
-                        {
-                            "title": title[:300],
-                            "url": url[:2000],
-                            "snippet": snippet[:1200],
-                        }
-                    )
+                normalized = _normalize_result_url(url)
+                if not normalized or not title:
+                    continue
+                canonical_url, domain = normalized
+                if canonical_url in seen_urls:
+                    continue
+                seen_urls.add(canonical_url)
+                results.append(
+                    {
+                        "source_id": f"S{len(results) + 1}",
+                        "title": title[:300],
+                        "url": canonical_url[:2000],
+                        "domain": domain[:253],
+                        "snippet": snippet[:1200],
+                    }
+                )
+                if len(results) >= limit:
+                    break
             return ToolResult(
                 success=True,
                 output={
@@ -230,7 +271,7 @@ class WebSearchTool:
                 errno if isinstance(errno, int) else None,
                 status_code if isinstance(status_code, int) else None,
             )
-            return ToolResult(success=False, error=f"Web search failed: {error}")
+            return ToolResult(success=False, error="Web search failed. Retry the query or try again later.")
 
 
 class WebFetchTool:
@@ -268,7 +309,7 @@ class WebFetchTool:
             page = self._fetcher(url.strip())
             return ToolResult(success=True, output=page)
         except Exception as error:
-            return ToolResult(success=False, error=f"Web page fetch failed: {error}")
+            return ToolResult(success=False, error="Web page fetch failed. The page may be unavailable or unsupported.")
 
 
 def register_web_research_tools(registry: Any) -> None:
