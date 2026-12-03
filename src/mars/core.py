@@ -253,7 +253,10 @@ class Mars:
         ]
         reference_items = [
             item for item in older
-            if item.role == "assistant" and _REFERENCE_SIGNAL.search(item.content)
+            if item.role == "assistant" and (
+                _REFERENCE_SIGNAL.search(item.content)
+                or re.search(r"(?m)^\\s*\\d+[.)]\\s+", item.content)
+            )
         ]
         for item in reference_items[-4:]:
             relevant_lines = [
