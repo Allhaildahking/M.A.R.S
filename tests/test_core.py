@@ -294,3 +294,34 @@ def test_mars_can_draft_a_dependency_aware_plan_through_tool_loop() -> None:
     assert "approval_gated" not in tool_result.content
     assert "'execution_policy': 'plan_only'" in tool_result.content
     assert "'depends_on': ['collect']" in tool_result.content
+
+def test_long_history_compacts_old_turns_and_preserves_user_corrections() -> None:
+    history = [
+        Message(role="user", content="No, I meant keep the interface dark and minimal."),
+        Message(role="assistant", content="Understood. I will keep it dark and minimal."),
+    ]
+    for index in range(24):
+        history.extend([
+            Message(role="user", content=f"Older topic {index}: discuss implementation detail."),
+            Message(role="assistant", content=f"Earlier answer {index}: a useful decision."),
+        ])
+
+    compacted = Mars._compact_history(history)
+
+    assert compacted[0].role == "system"
+    assert "keep the interface dark and minimal" in compacted[0].content
+    assert "that one" in compacted[0].content
+    assert compacted[-1].content == "Earlier answer 23: a useful decision."
+    assert len(compacted) <= 41
+    assert len(history) == 50
+
+
+def test_short_history_is_preserved_without_summary() -> None:
+    history = [
+        Message(role="user", content="We are choosing option two."),
+        Message(role="assistant", content="Option two is the simpler route."),
+    ]
+
+    compacted = Mars._compact_history(history)
+
+    assert compacted == history
