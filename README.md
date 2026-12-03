@@ -53,6 +53,27 @@ session; model context is bounded to 40 messages / 28,000 characters before summ
 Ambiguous references are clarified rather than silently guessed. Assistant text replies are
 rendered as safe Markdown; voice responses retain a speech-first instruction set.
 
+### Durable conversation storage (optional)
+
+The API can use `SQLiteConversationStore` instead of process-local conversation memory.
+Set `MARS_CONVERSATION_DB_PATH` to a file path on persistent storage, for example:
+
+```dotenv
+MARS_CONVERSATION_DB_PATH=/var/data/mars-conversations.db
+```
+
+On Render, attach a persistent disk and mount it at `/var/data` before setting this
+environment variable. Without the variable, MARS keeps the existing in-memory store.
+A database file on an ephemeral container filesystem will still be lost when that
+container is replaced.
+
+This SQLite option is for a **single backend instance** with a persistent disk. Do not
+share the SQLite file across multiple instances; use a managed PostgreSQL database for
+multi-instance scaling. Conversation IDs are session identifiers, not user accounts or
+an authorization boundary. Keep the current single-user/private deployment model until
+per-user session isolation is implemented. This change does not add sign-in, sign-up,
+or deploy any storage configuration.
+
 ## Identity and response contract
 
 MARS is the product; its underlying model provider is not its creator. The canonical project
