@@ -46,6 +46,46 @@ class AgentProvider:
         return next(self.turns)
 
 
+def test_creator_question_is_answered_without_calling_model() -> None:
+    provider = AgentProvider([ModelTurn(text="This should never be generated.")])
+    mars = Mars(provider)
+
+    answer = mars.respond("Who created you?")
+
+    assert answer == "MARS was created by Destiny Growrich."
+    assert provider.seen_messages == []
+
+
+def test_creator_question_variants_are_recognized() -> None:
+    mars = Mars(EchoProvider())
+
+    assert mars.respond("Who made you?") == "MARS was created by Destiny Growrich."
+    assert mars.respond("Who is your creator?") == "MARS was created by Destiny Growrich."
+    assert mars.respond("Who developed M.A.R.S.?") == "MARS was created by Destiny Growrich."
+
+
+def test_creator_correction_uses_existing_conversation_context() -> None:
+    provider = AgentProvider([ModelTurn(text="Initial response")])
+    mars = Mars(provider)
+
+    first = mars.respond("Who created you?", conversation_id="identity-test")
+    correction = mars.respond("Who, not why", conversation_id="identity-test")
+
+    assert first == "MARS was created by Destiny Growrich."
+    assert correction == "MARS was created by Destiny Growrich."
+    assert provider.seen_messages == []
+
+
+def test_capability_question_is_not_misclassified_as_creator_question() -> None:
+    provider = AgentProvider([ModelTurn(text="I can research, code, and plan.")])
+    mars = Mars(provider)
+
+    answer = mars.respond("What can you do?")
+
+    assert answer == "I can research, code, and plan."
+    assert len(provider.seen_messages) == 1
+
+
 def test_mars_responds_through_provider() -> None:
     mars = Mars(EchoProvider())
     assert mars.respond("hello") == "MARS received: hello"
