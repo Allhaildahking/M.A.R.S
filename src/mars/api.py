@@ -15,7 +15,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 
 from .config import settings
-from .core import Mars
+from .core import Mars, Message
 from .providers import GeminiProvider
 from .tools import (
     ToolPermission,
@@ -29,9 +29,15 @@ from .voice_status import build_voice_status_router
 logger = logging.getLogger(__name__)
 
 
+class ChatHistoryMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=12000)
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     conversation_id: str | None = Field(default=None, max_length=128)
+    history: list[ChatHistoryMessage] = Field(default_factory=list, max_length=24)
     mode: Literal["standard", "dev"] = "standard"
 
     @field_validator("message")
@@ -113,8 +119,21 @@ def create_app(*, mars: Mars | None = None, api_token: str | None = None) -> Fas
             "claim to expose live tool traces or logs unless they are actually provided."
         )
         try:
-            answer = get_engine().respond(
+            engine = get_engine()
+            if payload.conversation_id:
+                conversation = engine.conversations.get_or_create(payload.conversation_id)
+                # The browser can restore a transcript after a server restart. Seed only a
+                # genuinely empty backend session; never trust client history over live state.
+                if not conversation.messages and payload.history:
+                    for item in payload.history:
+                        conversation.add(Message(role=item.role, content=item.content))
+            restored_history = (
+                [Message(role=item.role, content=item.content) for item in payload.history]
+                if not payload.conversation_id else None
+            )
+            answer = engine.respond(
                 payload.message,
+                history=restored_history,
                 conversation_id=payload.conversation_id,
                 allowed_permissions={ToolPermission.READ},
                 extra_system_instructions=mode_instruction,
