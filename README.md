@@ -28,6 +28,8 @@ Core principles:
 - Network safety checks that reject private/local hosts and unsafe redirects
 - End-to-end automated tests for search, page retrieval, and source-cited responses
 - Validated task-plan drafting with dependency and cycle checks
+- Default API capability registry exposes research and task-planning tools to both web and voice
+  interfaces under the same read-only permission boundary
 - Persistent task-plan lifecycle with dependency readiness, explicit approval gates, and step status tracking; lifecycle updates never execute external actions
 
 ## Run locally
