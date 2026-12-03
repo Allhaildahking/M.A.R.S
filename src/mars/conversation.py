@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from contextlib import contextmanager
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import RLock
@@ -191,12 +192,16 @@ class SQLiteConversationStore(ConversationStore):
                 """
             )
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self.database_path, timeout=10)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute("PRAGMA busy_timeout=10000")
-        return connection
+        try:
+            yield connection
+        finally:
+            connection.close()
 
     def _persist(self, conversation: Conversation) -> None:
         pinned_ids = {id(item) for item in conversation.pinned_corrections}
