@@ -42,6 +42,17 @@ def test_chat_returns_model_response_with_valid_token() -> None:
     }
 
 
+def test_chat_creator_question_returns_canonical_identity() -> None:
+    response = make_client().post(
+        "/v1/chat",
+        json={"message": "Who created you?"},
+        headers={"Authorization": "Bearer test-token"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["answer"] == "MARS was created by Destiny Growrich."
+
+
 def test_chat_rejects_blank_message() -> None:
     response = make_client().post(
         "/v1/chat",
