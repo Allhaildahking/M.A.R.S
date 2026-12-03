@@ -86,3 +86,20 @@ def test_conversation_bounds_stored_messages_on_complete_turn_boundaries() -> No
         conversation.add(Message(role=role, content=str(index)))
 
     assert [message.content for message in conversation.messages] == ["2", "3", "4", "5"]
+
+def test_user_corrections_survive_old_transcript_eviction() -> None:
+    from mars.core import Message
+
+    conversation = ConversationStore().get_or_create("correction-pinned")
+    conversation.max_messages = 4
+    correction = Message(role="user", content="No, keep the interface dark and minimal.")
+    conversation.add(correction)
+    for index in range(8):
+        role = "user" if index % 2 == 0 else "assistant"
+        conversation.add(Message(role=role, content=f"turn {index}"))
+
+    history = conversation.history()
+
+    assert history[0] is correction
+    assert sum(item is correction for item in history) == 1
+    assert history[-1].content == "turn 7"
