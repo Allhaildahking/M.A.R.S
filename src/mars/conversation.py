@@ -1,14 +1,16 @@
 """Short-term conversation state for MARS.
 
-Copyright (c) 2026 Destiny Growrich. All rights reserved.
+Copyright (c) 2026 Destiny Growrich.
 Project: MARS (Multifunctional Autonomous Reasoning System)
 Provenance marker: MARS-DG-2026
 """
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from threading import RLock
+from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
     from .core import Message
@@ -29,25 +31,69 @@ class Conversation:
 
 
 class ConversationStore:
-    """Manage short-term conversation sessions."""
+    """Thread-safe, bounded in-memory conversation sessions with idle expiry."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        max_conversations: int = 500,
+        idle_ttl_seconds: float = 7200,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        if max_conversations < 1:
+            raise ValueError("max_conversations must be at least 1.")
+        if idle_ttl_seconds <= 0:
+            raise ValueError("idle_ttl_seconds must be greater than 0.")
+        self.max_conversations = max_conversations
+        self.idle_ttl_seconds = idle_ttl_seconds
+        self._clock = clock
         self._conversations: dict[str, Conversation] = {}
+        self._last_accessed: dict[str, float] = {}
+        self._lock = RLock()
+
+    def _prune_expired(self, now: float) -> int:
+        expired = [
+            conversation_id
+            for conversation_id, accessed_at in self._last_accessed.items()
+            if now - accessed_at >= self.idle_ttl_seconds
+        ]
+        for conversation_id in expired:
+            self._conversations.pop(conversation_id, None)
+            self._last_accessed.pop(conversation_id, None)
+        return len(expired)
 
     def get_or_create(self, conversation_id: str) -> Conversation:
         normalized_id = conversation_id.strip()
         if not normalized_id:
             raise ValueError("conversation_id cannot be empty.")
-        return self._conversations.setdefault(
-            normalized_id,
-            Conversation(id=normalized_id),
-        )
+        with self._lock:
+            now = self._clock()
+            self._prune_expired(now)
+            conversation = self._conversations.get(normalized_id)
+            if conversation is not None:
+                self._last_accessed[normalized_id] = now
+                return conversation
+            if len(self._conversations) >= self.max_conversations:
+                oldest_id = min(self._last_accessed, key=self._last_accessed.get)
+                self._conversations.pop(oldest_id, None)
+                self._last_accessed.pop(oldest_id, None)
+            conversation = Conversation(id=normalized_id)
+            self._conversations[normalized_id] = conversation
+            self._last_accessed[normalized_id] = now
+            return conversation
 
     def get(self, conversation_id: str) -> Conversation:
-        try:
-            return self._conversations[conversation_id]
-        except KeyError as error:
-            raise KeyError(f"Unknown conversation: {conversation_id}") from error
+        with self._lock:
+            now = self._clock()
+            self._prune_expired(now)
+            try:
+                conversation = self._conversations[conversation_id]
+            except KeyError as error:
+                raise KeyError(f"Unknown conversation: {conversation_id}") from error
+            self._last_accessed[conversation_id] = now
+            return conversation
 
     def delete(self, conversation_id: str) -> None:
-        self._conversations.pop(conversation_id, None)
+        with self._lock:
+            self._conversations.pop(conversation_id, None)
+            self._last_accessed.pop(conversation_id, None)
