@@ -22,6 +22,109 @@ from twilio.request_validator import RequestValidator
 from .core import Mars
 from .tools import ToolPermission
 
+import threading
+import time
+from dataclasses import dataclass
+
+
+@dataclass
+class VoiceSession:
+    """Non-sensitive in-process metadata for one active voice session."""
+
+    session_id: str
+    connected_at: float
+    last_activity_at: float
+
+
+class VoiceSessionRegistry:
+    """Bound active voice sessions and expire abandoned call state.
+
+    This registry stores no caller number, transcript, or credentials. Session metadata
+    is process-local; multi-instance deployments need shared storage.
+    """
+
+    def __init__(
+        self,
+        *,
+        max_sessions: int = 50,
+        idle_ttl_seconds: float = 1800,
+        max_history_messages: int = 24,
+    ) -> None:
+        if max_sessions < 1:
+            raise ValueError("max_sessions must be at least 1.")
+        if idle_ttl_seconds <= 0:
+            raise ValueError("idle_ttl_seconds must be positive.")
+        if max_history_messages < 2:
+            raise ValueError("max_history_messages must be at least 2.")
+        self.max_sessions = max_sessions
+        self.idle_ttl_seconds = idle_ttl_seconds
+        self.max_history_messages = max_history_messages - (max_history_messages % 2)
+        self._sessions: dict[str, VoiceSession] = {}
+        self._lock = threading.RLock()
+
+    def _prune_locked(self, now: float) -> int:
+        expired = [
+            key for key, value in self._sessions.items()
+            if now - value.last_activity_at >= self.idle_ttl_seconds
+        ]
+        for key in expired:
+            del self._sessions[key]
+        return len(expired)
+
+    def start(self, session_id: str, *, now: float | None = None) -> bool:
+        normalized = session_id.strip()
+        if not normalized or len(normalized) > 128:
+            return False
+        timestamp = time.monotonic() if now is None else now
+        with self._lock:
+            self._prune_locked(timestamp)
+            existing = self._sessions.get(normalized)
+            if existing is not None:
+                existing.last_activity_at = timestamp
+                return True
+            if len(self._sessions) >= self.max_sessions:
+                return False
+            self._sessions[normalized] = VoiceSession(normalized, timestamp, timestamp)
+            return True
+
+    def touch(self, session_id: str, *, now: float | None = None) -> bool:
+        timestamp = time.monotonic() if now is None else now
+        with self._lock:
+            self._prune_locked(timestamp)
+            session = self._sessions.get(session_id)
+            if session is None:
+                return False
+            session.last_activity_at = timestamp
+            return True
+
+    def finish(self, session_id: str) -> bool:
+        with self._lock:
+            return self._sessions.pop(session_id, None) is not None
+
+    def prune(self, *, now: float | None = None) -> int:
+        timestamp = time.monotonic() if now is None else now
+        with self._lock:
+            return self._prune_locked(timestamp)
+
+    @property
+    def active_count(self) -> int:
+        with self._lock:
+            self._prune_locked(time.monotonic())
+            return len(self._sessions)
+
+    def trim_history(self, conversation: object) -> int:
+        messages = getattr(conversation, "messages", None)
+        if not isinstance(messages, list):
+            return 0
+        excess = len(messages) - self.max_history_messages
+        if excess <= 0:
+            return 0
+        removed = min(len(messages), excess + (excess % 2))
+        del messages[:removed]
+        return removed
+
+
+
 logger = logging.getLogger(__name__)
 
 MAX_VOICE_PROMPT_CHARS = 4000
@@ -104,6 +207,7 @@ def _limit_spoken_text(value: str) -> str:
 def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
     """Build authenticated TwiML and Conversation Relay WebSocket routes."""
     router = APIRouter()
+    sessions = VoiceSessionRegistry()
 
     @router.post("/voice/incoming")
     async def incoming_call(request: Request) -> Response:
@@ -149,20 +253,23 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
 
                 event_type = event.get("type")
                 if event_type == "setup":
-                    session_id = str(event.get("sessionId") or event.get("callSid") or "")
-                    if not session_id:
+                    session_id = str(event.get("sessionId") or event.get("callSid") or "").strip()
+                    if not sessions.start(session_id):
+                        session_id = None
                         await websocket.send_text(json.dumps({
                             "type": "text",
                             "token": (
-                                "I'm sorry, I couldn't establish this call session. "
-                                "Please call again."
+                                "M.A.R.S. is handling its maximum number of calls right now. "
+                                "Please try again shortly."
                             ),
                             "last": True,
                         }))
-                    logger.info(
-                        "Conversation Relay session connected (connection_type=%s).",
-                        event.get("connectionType", "initial"),
-                    )
+                    else:
+                        logger.info(
+                            "Conversation Relay session connected (connection_type=%s, active_sessions=%s).",
+                            event.get("connectionType", "initial"),
+                            sessions.active_count,
+                        )
                     continue
 
                 if event_type == "interrupt":
@@ -187,7 +294,16 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                     if not prompt:
                         continue
                     if not session_id:
-                        session_id = str(event.get("callSid") or "voice-session")
+                        candidate_id = str(event.get("sessionId") or event.get("callSid") or "").strip()
+                        if not sessions.start(candidate_id):
+                            await websocket.send_text(json.dumps({
+                                "type": "text",
+                                "token": "I couldn't establish a call session. Please call again.",
+                                "last": True,
+                            }))
+                            continue
+                        session_id = candidate_id
+                    sessions.touch(session_id)
                     if len(prompt) > MAX_VOICE_PROMPT_CHARS:
                         answer = (
                             "That's a lot to cover in one phone question. "
@@ -216,6 +332,17 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                                 "Please try again in a moment."
                             )
                     answer = _limit_spoken_text(answer)
+                    try:
+                        conversation = get_mars().conversations.get(session_id)
+                        removed = sessions.trim_history(conversation)
+                        if removed:
+                            logger.info(
+                                "Trimmed old voice conversation context (messages_removed=%s).",
+                                removed,
+                            )
+                    except KeyError:
+                        # Oversized prompts intentionally do not create conversation history.
+                        pass
 
                     await websocket.send_text(json.dumps({
                         "type": "text",
@@ -223,6 +350,20 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                         "last": True,
                         "interruptible": True,
                     }))
+                    continue
+
+                if event_type == "end":
+                    if session_id:
+                        try:
+                            get_mars().conversations.delete(session_id)
+                        except Exception:
+                            logger.exception("Could not clear ended M.A.R.S. voice conversation.")
+                        sessions.finish(session_id)
+                        logger.info(
+                            "Conversation Relay session ended (active_sessions=%s).",
+                            sessions.active_count,
+                        )
+                        session_id = None
                     continue
 
                 if event_type == "error":
@@ -233,6 +374,9 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                     continue
 
         except WebSocketDisconnect:
+            if session_id:
+                # Keep state briefly so Twilio applicationReconnect can resume the call.
+                sessions.touch(session_id)
             logger.info("Conversation Relay session disconnected.")
         except Exception:
             logger.exception("Unexpected Conversation Relay WebSocket failure.")
