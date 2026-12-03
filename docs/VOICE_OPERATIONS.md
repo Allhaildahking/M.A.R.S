@@ -63,3 +63,22 @@ the underlying value.
   speech recognition, synthesis, interruptions, and end-to-end latency.
 - Keep the PR in draft until CI and a real call both pass. Do not merge solely because
   the health endpoints return HTTP 200.
+
+
+## Voice session lifecycle and resource limits
+
+The Conversation Relay gateway now maintains a bounded in-process registry of active
+call sessions. It accepts up to 50 concurrent sessions per application process, refreshes
+an existing session when Twilio reconnects, and expires idle session metadata after
+30 minutes. The registry stores only session identifiers and monotonic activity times;
+it does not store caller phone numbers or transcripts.
+
+Completed calls send an `end` event that clears the corresponding M.A.R.S. conversation
+history. Unexpected WebSocket disconnects do not immediately delete history because
+Twilio's application reconnect may resume the same call. Abandoned state expires from
+the registry after the idle timeout.
+
+Voice context is limited to the most recent 24 messages (12 user/assistant turns) after
+each completed response. This bounds model context growth during long calls. These
+limits are process-local and are not a substitute for shared session storage in a
+multi-instance deployment. Render restarts still discard active call history.
