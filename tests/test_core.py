@@ -252,5 +252,5 @@ def test_mars_can_draft_a_dependency_aware_plan_through_tool_loop() -> None:
     tool_result = provider.seen_messages[1][-1]
     assert tool_result.role == "tool"
     assert "approval_gated" not in tool_result.content
-    assert '"execution_policy": "plan_only"' in tool_result.content
-    assert '"depends_on": ["collect"]' in tool_result.content
+    assert "'execution_policy': 'plan_only'" in tool_result.content
+    assert "'depends_on': ['collect']" in tool_result.content
