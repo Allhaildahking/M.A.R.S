@@ -23,8 +23,10 @@ def test_search_returns_source_urls_and_snippets() -> None:
         "result_count": 1,
         "results": [
             {
+                "source_id": "S1",
                 "title": "Official page",
                 "url": "https://example.com/docs",
+                "domain": "example.com",
                 "snippet": "Useful details",
             }
         ],
@@ -51,6 +53,7 @@ def test_search_errors_are_logged_without_query_or_exception_message(caplog) -> 
     assert "TimeoutError" in caplog.text
     assert private_query not in caplog.text
     assert "provider timed out" not in caplog.text
+    assert private_query not in (result.error or "")
 
 
 def test_fetch_tool_returns_page_content() -> None:
@@ -122,3 +125,39 @@ def test_web_search_requires_read_permission_through_registry() -> None:
     result = registry.execute("web_search", {"query": "testing"})
     assert not result.success
     assert "Permission denied" in (result.error or "")
+
+def test_search_normalizes_and_deduplicates_tracking_variants() -> None:
+    tool = WebSearchTool(
+        searcher=lambda query, limit: [
+            {"title": "First result", "href": "https://EXAMPLE.com/story?utm_source=feed&id=4#top", "body": "First"},
+            {"title": "Duplicate", "href": "https://example.com/story?id=4&utm_campaign=mail", "body": "Duplicate"},
+            {"title": "Second source", "href": "https://news.example.org/report?b=2&a=1", "body": "Second"},
+            {"title": "Unsafe", "href": "javascript:alert(1)", "body": "Ignore"},
+        ]
+    )
+    result = tool.execute({"query": "research", "max_results": 5})
+    assert result.success
+    assert result.output["result_count"] == 2
+    assert result.output["results"][0] == {
+        "source_id": "S1",
+        "title": "First result",
+        "url": "https://example.com/story?id=4",
+        "domain": "example.com",
+        "snippet": "First",
+    }
+    assert result.output["results"][1]["source_id"] == "S2"
+    assert result.output["results"][1]["url"] == "https://news.example.org/report?a=1&b=2"
+
+
+def test_search_skips_urls_with_credentials_or_nonstandard_ports() -> None:
+    tool = WebSearchTool(
+        searcher=lambda query, limit: [
+            {"title": "Credentials", "href": "https://user:pass@example.com/"},
+            {"title": "Port", "href": "https://example.com:8443/"},
+            {"title": "Valid", "href": "https://example.com/valid"},
+        ]
+    )
+    result = tool.execute({"query": "valid source"})
+    assert result.success
+    assert result.output["result_count"] == 1
+    assert result.output["results"][0]["title"] == "Valid"
