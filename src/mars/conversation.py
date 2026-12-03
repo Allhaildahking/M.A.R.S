@@ -143,11 +143,10 @@ class SQLiteConversationStore(ConversationStore):
         idle_ttl_seconds: float = 7200,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        if not database_path.strip():
-            raise ValueError("database_path cannot be empty.")
+        if not database_path.strip() or database_path == ":memory:":
+            raise ValueError("database_path must be a persistent file path.")
         self.database_path = database_path
-        if database_path != ":memory:":
-            Path(database_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(database_path).parent.mkdir(parents=True, exist_ok=True)
         super().__init__(
             max_conversations=max_conversations,
             idle_ttl_seconds=idle_ttl_seconds,
@@ -171,6 +170,20 @@ class SQLiteConversationStore(ConversationStore):
                     role TEXT NOT NULL CHECK(role IN ('user', 'assistant')),
                     content TEXT NOT NULL,
                     pinned INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (conversation_id, sequence),
+                    FOREIGN KEY (conversation_id)
+                        REFERENCES conversations(conversation_id) ON DELETE CASCADE
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS conversation_pins (
+                    conversation_id TEXT NOT NULL,
+                    sequence INTEGER NOT NULL,
+                    transcript_sequence INTEGER,
+                    role TEXT NOT NULL CHECK(role IN ('user', 'assistant')),
+                    content TEXT NOT NULL,
                     PRIMARY KEY (conversation_id, sequence),
                     FOREIGN KEY (conversation_id)
                         REFERENCES conversations(conversation_id) ON DELETE CASCADE
@@ -218,6 +231,30 @@ class SQLiteConversationStore(ConversationStore):
                     for index, item in enumerate(conversation.messages)
                 ],
             )
+            connection.execute(
+                "DELETE FROM conversation_pins WHERE conversation_id=?",
+                (conversation.id,),
+            )
+            transcript_positions = {
+                id(item): index for index, item in enumerate(conversation.messages)
+            }
+            connection.executemany(
+                """
+                INSERT INTO conversation_pins
+                    (conversation_id, sequence, transcript_sequence, role, content)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        conversation.id,
+                        index,
+                        transcript_positions.get(id(item)),
+                        item.role,
+                        item.content,
+                    )
+                    for index, item in enumerate(conversation.pinned_corrections)
+                ],
+            )
         self._last_accessed[conversation.id] = now
 
     def _load(self, conversation_id: str) -> Conversation | None:
@@ -232,8 +269,17 @@ class SQLiteConversationStore(ConversationStore):
                 return None
             rows = connection.execute(
                 """
-                SELECT role, content, pinned
+                SELECT role, content
                 FROM conversation_messages
+                WHERE conversation_id=?
+                ORDER BY sequence
+                """,
+                (conversation_id,),
+            ).fetchall()
+            pins = connection.execute(
+                """
+                SELECT transcript_sequence, role, content
+                FROM conversation_pins
                 WHERE conversation_id=?
                 ORDER BY sequence
                 """,
@@ -244,7 +290,10 @@ class SQLiteConversationStore(ConversationStore):
             id=conversation_id,
             messages=messages,
             pinned_corrections=[
-                item for item, row in zip(messages, rows, strict=True) if row["pinned"]
+                messages[pin["transcript_sequence"]]
+                if pin["transcript_sequence"] is not None
+                else Message(role=pin["role"], content=pin["content"])
+                for pin in pins
             ],
             on_change=self._persist,
         )
