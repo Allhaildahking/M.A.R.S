@@ -255,3 +255,58 @@ def test_voice_gateway_rejects_oversized_caller_prompt(monkeypatch) -> None:
     assert "split it into smaller questions" in reply["token"]
     with pytest.raises(KeyError, match="Unknown conversation"):
         engine.conversations.get("long-prompt-session")
+
+
+def test_conversation_relay_reconnect_preserves_call_context(monkeypatch) -> None:
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "test-twilio-token")
+    monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://voice.example.test")
+    engine = Mars(provider=EchoProvider())
+    client = TestClient(create_app(mars=engine))
+    headers = signed_headers("wss://voice.example.test/voice/ws")
+
+    with client.websocket_connect("/voice/ws", headers=headers) as websocket:
+        websocket.send_json({"type": "setup", "sessionId": "reconnect-session"})
+        websocket.send_json({
+            "type": "prompt",
+            "voicePrompt": "We selected the dark interface.",
+            "last": True,
+        })
+        websocket.receive_json()
+
+    with client.websocket_connect("/voice/ws", headers=headers) as websocket:
+        websocket.send_json({
+            "type": "setup",
+            "sessionId": "reconnect-session",
+            "connectionType": "reconnect",
+        })
+        websocket.send_json({
+            "type": "prompt",
+            "voicePrompt": "What did we select?",
+            "last": True,
+        })
+        reply = websocket.receive_json()
+
+    assert reply["type"] == "text"
+    history = engine.conversations.get("reconnect-session").messages
+    assert history[0].content == "We selected the dark interface."
+    assert history[-2].content == "What did we select?"
+
+
+def test_conversation_relay_recovers_after_malformed_event(monkeypatch) -> None:
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "test-twilio-token")
+    monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://voice.example.test")
+    client = TestClient(create_app(mars=Mars(provider=EchoProvider())))
+    headers = signed_headers("wss://voice.example.test/voice/ws")
+
+    with client.websocket_connect("/voice/ws", headers=headers) as websocket:
+        websocket.send_json({"type": "setup", "sessionId": "malformed-event-session"})
+        websocket.send_text("{not valid json")
+        websocket.send_json({
+            "type": "prompt",
+            "voicePrompt": "Are you still there?",
+            "last": True,
+        })
+        reply = websocket.receive_json()
+
+    assert reply["type"] == "text"
+    assert "Are you still there?" in reply["token"]
