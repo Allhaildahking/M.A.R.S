@@ -7,6 +7,7 @@ Provenance marker: MARS-DG-2026
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -17,6 +18,13 @@ if TYPE_CHECKING:
     from .core import Message
 
 
+_CORRECTION_SIGNAL = re.compile(
+    r"\b(?:no[, ]|i meant|i said|not that|not what|that's wrong|"
+    r"you misunderstood|don't|do not|stop|instead|correction)\b",
+    re.IGNORECASE,
+)
+
+
 @dataclass
 class Conversation:
     """In-memory conversation session."""
@@ -24,8 +32,12 @@ class Conversation:
     id: str
     messages: list[Message] = field(default_factory=list)
     max_messages: int = 120
+    pinned_corrections: list[Message] = field(default_factory=list)
 
     def add(self, message: Message) -> None:
+        if message.role == "user" and _CORRECTION_SIGNAL.search(message.content):
+            self.pinned_corrections.append(message)
+            self.pinned_corrections = self.pinned_corrections[-12:]
         self.messages.append(message)
         excess = len(self.messages) - self.max_messages
         if excess > 0:
@@ -34,7 +46,11 @@ class Conversation:
             del self.messages[:remove_count]
 
     def history(self) -> list[Message]:
-        return list(self.messages)
+        pinned_ids = {id(message) for message in self.pinned_corrections}
+        return [
+            *self.pinned_corrections,
+            *(message for message in self.messages if id(message) not in pinned_ids),
+        ]
 
 
 class ConversationStore:
