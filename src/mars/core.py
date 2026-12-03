@@ -27,6 +27,10 @@ _CORRECTION_SIGNAL = re.compile(
     r"you misunderstood|don't|do not|stop|instead|correction)\b",
     re.IGNORECASE,
 )
+_REFERENCE_SIGNAL = re.compile(
+    r"\b(?:option|choice|alternative|version|recommend|selected|decided|decision|plan|step\s+\d+)\b",
+    re.IGNORECASE,
+)
 
 
 _CREATOR_QUESTION = re.compile(
@@ -257,7 +261,7 @@ class Mars:
                 for line in item.content.splitlines()
                 if line.strip() and (
                     _REFERENCE_SIGNAL.search(line)
-                    or re.match(r"\\s*(?:[-*+]\\s+|\\d+[.)]\\s+)", line)
+                    or re.match(r"\s*(?:[-*+]\s+|\d+[.)]\s+)", line)
                 )
             ]
             excerpt = " | ".join(relevant_lines) or " ".join(item.content.split())
