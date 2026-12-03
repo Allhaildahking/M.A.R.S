@@ -331,6 +331,7 @@ export default function HomePage() {
             </div>
           </form>
           <p className="disclaimer">M.A.R.S. can make mistakes. Check important information.</p>
+          <p className="ownership-credit">M.A.R.S. — Created and owned by <strong>Destiny Growrich</strong>.</p>
         </div>
       </section>
     </main>

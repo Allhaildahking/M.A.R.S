@@ -289,7 +289,7 @@ a separate deployment check.
 - Telegram/web interfaces
 - Scheduled workflows
 
-License will be chosen before the first public release.
+M.A.R.S. is distributed under the proprietary **M.A.R.S. Controlled Personal-Use License**. Private, non-commercial use is permitted only under its conditions, including visible attribution to Destiny Growrich in every running installation. Redistribution, commercial use, hosted service use, and sharing modified copies require separate written permission. See [LICENSE](LICENSE) and [docs/LICENSING.md](docs/LICENSING.md).
 
 ## Deploy the web dashboard and API on Vercel
 
