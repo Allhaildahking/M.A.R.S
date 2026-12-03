@@ -33,6 +33,15 @@ Core principles:
   interfaces under the same read-only permission boundary
 - Persistent task-plan lifecycle with dependency readiness, explicit approval gates, and step status tracking; lifecycle updates never execute external actions
 
+## Identity and response contract
+
+MARS is the product; its underlying model provider is not its creator. The canonical project
+creator attribution is **Destiny Growrich**. Creator questions such as "Who created you?" are
+answered deterministically by the application boundary, without a model call or tool invocation.
+The response contract also instructs the model to answer the exact question first, distinguish
+creator from model provider, and avoid generic conversational closings. Regression tests cover
+the direct identity path, correction handling, and the API response.
+
 ## Run locally
 
 Before making changes, read the [development guide](docs/DEVELOPMENT.md) for the project layout, safety boundaries, and recommended workflow.
