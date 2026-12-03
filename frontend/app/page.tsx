@@ -1,13 +1,21 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
+import MarkdownText from "../components/markdown-text";
 
 type Mode = "standard" | "dev";
 type Message = { role: "user" | "assistant"; content: string };
+type ChatEntry = {
+  id: string;
+  title: string;
+  messages: Message[];
+  updatedAt: number;
+};
 
-const CHAT_STORAGE_KEY = "mars.currentChat.v1";
-const CONVERSATION_STORAGE_KEY = "mars.conversationId.v1";
-const MAX_HISTORY_MESSAGES = 24;
+const CHATS_STORAGE_KEY = "mars.chats.v2";
+const CURRENT_CHAT_KEY = "mars.currentChatId.v2";
+const LEGACY_CHAT_KEY = "mars.currentChat.v1";
+const LEGACY_CONVERSATION_KEY = "mars.conversationId.v1";
 
 const suggestions = [
   "Help me understand something",
@@ -16,56 +24,93 @@ const suggestions = [
   "Think through a decision",
 ];
 
+function makeChat(): ChatEntry {
+  return { id: "mars-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7), title: "New chat", messages: [], updatedAt: Date.now() };
+}
+
+function titleFrom(messages: Message[]): string {
+  const first = messages.find((item) => item.role === "user")?.content.trim();
+  if (!first) return "New chat";
+  return first.length > 42 ? first.slice(0, 39).trimEnd() + "…" : first;
+}
+
+function validMessages(value: unknown): value is Message[] {
+  return Array.isArray(value) && value.length <= 400 && value.every(
+    (item) => item && (item.role === "user" || item.role === "assistant") && typeof item.content === "string",
+  );
+}
+
 export default function HomePage() {
   const [mode, setMode] = useState<Mode>("standard");
   const [prompt, setPrompt] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
+  const [chats, setChats] = useState<ChatEntry[]>([]);
+  const [currentChatId, setCurrentChatId] = useState("");
   const [historyReady, setHistoryReady] = useState(false);
   const [sending, setSending] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [apiStatus, setApiStatus] = useState<"checking" | "connected" | "disconnected">("checking");
-  const [conversationId, setConversationId] = useState(() => `mars-${Date.now()}`);
   const composerRef = useRef<HTMLTextAreaElement>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const conversationRef = useRef<HTMLDivElement>(null);
+  const stickToBottom = useRef(true);
 
   useEffect(() => {
-    const savedConversationId = window.localStorage.getItem(CONVERSATION_STORAGE_KEY);
-    if (savedConversationId && savedConversationId.length <= 128) {
-      setConversationId(savedConversationId);
-    } else {
-      window.localStorage.setItem(CONVERSATION_STORAGE_KEY, conversationId);
-    }
+    let restored: ChatEntry[] = [];
+    let selectedId = "";
     try {
-      const saved = window.localStorage.getItem(CHAT_STORAGE_KEY);
-      if (saved) {
-        const parsed: unknown = JSON.parse(saved);
-        if (
-          Array.isArray(parsed) &&
-          parsed.length <= 200 &&
-          parsed.every(
-            (item) =>
-              item &&
-              (item.role === "user" || item.role === "assistant") &&
-              typeof item.content === "string",
-          )
-        ) {
-          setMessages(parsed as Message[]);
+      const saved = window.localStorage.getItem(CHATS_STORAGE_KEY);
+      const parsed: unknown = saved ? JSON.parse(saved) : [];
+      if (Array.isArray(parsed)) {
+        restored = parsed.filter((item): item is ChatEntry =>
+          item && typeof item.id === "string" && typeof item.title === "string" &&
+          validMessages(item.messages) && typeof item.updatedAt === "number",
+        ).slice(0, 100);
+      }
+      selectedId = window.localStorage.getItem(CURRENT_CHAT_KEY) || "";
+      if (!restored.length) {
+        const legacyRaw = window.localStorage.getItem(LEGACY_CHAT_KEY);
+        const legacy: unknown = legacyRaw ? JSON.parse(legacyRaw) : [];
+        const initial = makeChat();
+        if (validMessages(legacy) && legacy.length) {
+          initial.messages = legacy;
+          initial.title = titleFrom(legacy);
         }
+        const oldId = window.localStorage.getItem(LEGACY_CONVERSATION_KEY);
+        if (oldId && oldId.length <= 128) initial.id = oldId;
+        restored = [initial];
+        selectedId = initial.id;
       }
     } catch {
-      window.localStorage.removeItem(CHAT_STORAGE_KEY);
-    } finally {
-      setHistoryReady(true);
+      restored = [makeChat()];
+      selectedId = restored[0].id;
     }
+    if (!restored.some((chat) => chat.id === selectedId)) selectedId = restored[0].id;
+    const active = restored.find((chat) => chat.id === selectedId) || restored[0];
+    setChats(restored);
+    setCurrentChatId(active.id);
+    setMessages(active.messages);
+    setHistoryReady(true);
   }, []);
 
   useEffect(() => {
     if (!historyReady) return;
     try {
-      window.localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(messages.slice(-200)));
+      window.localStorage.setItem(CHATS_STORAGE_KEY, JSON.stringify(chats.slice(0, 100)));
+      window.localStorage.setItem(CURRENT_CHAT_KEY, currentChatId);
+      window.localStorage.setItem(LEGACY_CHAT_KEY, JSON.stringify(messages.slice(-200)));
+      window.localStorage.setItem(LEGACY_CONVERSATION_KEY, currentChatId);
     } catch {
-      // Chat remains usable if browser storage is unavailable or full.
+      // Local history is best-effort; the current chat remains usable.
     }
-  }, [messages, historyReady]);
+  }, [chats, currentChatId, messages, historyReady]);
+
+  useEffect(() => {
+    if (!historyReady || !currentChatId) return;
+    setChats((current) => current.map((chat) => chat.id === currentChatId
+      ? { ...chat, messages, title: titleFrom(messages), updatedAt: Date.now() }
+      : chat,
+    ));
+  }, [messages, currentChatId, historyReady]);
 
   useEffect(() => {
     let active = true;
@@ -74,75 +119,107 @@ export default function HomePage() {
         if (!response.ok) throw new Error("API unavailable");
         return response.json();
       })
-      .then((payload) => {
-        if (active) setApiStatus(payload.status === "ok" ? "connected" : "disconnected");
-      })
-      .catch(() => {
-        if (active) setApiStatus("disconnected");
-      });
+      .then((payload) => { if (active) setApiStatus(payload.status === "ok" ? "connected" : "disconnected"); })
+      .catch(() => { if (active) setApiStatus("disconnected"); });
     return () => { active = false; };
   }, []);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, sending]);
+    const container = conversationRef.current;
+    if (container && stickToBottom.current) container.scrollTop = container.scrollHeight;
+  }, [messages, sending, currentChatId]);
 
   function newChat() {
+    const next = makeChat();
+    setChats((current) => [next, ...current].slice(0, 100));
+    setCurrentChatId(next.id);
     setMessages([]);
     setPrompt("");
-    const nextConversationId = "mars-" + Date.now();
-    setConversationId(nextConversationId);
-    window.localStorage.setItem(CONVERSATION_STORAGE_KEY, nextConversationId);
-    window.localStorage.removeItem(CHAT_STORAGE_KEY);
-    composerRef.current?.focus();
+    setHistoryOpen(false);
+    stickToBottom.current = true;
+    window.localStorage.setItem(CURRENT_CHAT_KEY, next.id);
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }
+
+  function openChat(chat: ChatEntry) {
+    setCurrentChatId(chat.id);
+    setMessages(chat.messages);
+    setPrompt("");
+    setHistoryOpen(false);
+    stickToBottom.current = true;
+    window.localStorage.setItem(CURRENT_CHAT_KEY, chat.id);
+  }
+
+  function deleteChat(chatId: string) {
+    const remaining = chats.filter((chat) => chat.id !== chatId);
+    if (chatId === currentChatId) {
+      const next = remaining[0] || makeChat();
+      setChats(remaining.length ? remaining : [next]);
+      setCurrentChatId(next.id);
+      setMessages(next.messages);
+      window.localStorage.setItem(CURRENT_CHAT_KEY, next.id);
+    } else {
+      setChats(remaining);
+    }
   }
 
   async function sendPrompt(event?: FormEvent<HTMLFormElement>, suggested?: string) {
     event?.preventDefault();
     const value = (suggested ?? prompt).trim();
-    if (!value || sending) return;
+    if (!value || sending || !currentChatId) return;
 
-    const history = messages.slice(-MAX_HISTORY_MESSAGES);
+    const outgoingHistory = messages.slice(-24);
+    const optimistic = [...messages, { role: "user" as const, content: value }];
+    stickToBottom.current = true;
     setPrompt("");
-    setMessages((current) => [...current, { role: "user", content: value }]);
+    setMessages(optimistic);
     setSending(true);
+    if (composerRef.current) composerRef.current.style.height = "auto";
 
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: value,
-          conversation_id: conversationId,
-          history,
-          mode,
-        }),
+        body: JSON.stringify({ message: value, conversation_id: currentChatId, history: outgoingHistory, mode }),
       });
       const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(typeof payload.error === "string" ? payload.error : "M.A.R.S. could not complete the request.");
-      }
+      if (!response.ok) throw new Error(typeof payload.error === "string" ? payload.error : "M.A.R.S. could not complete the request.");
       if (typeof payload.answer !== "string") throw new Error("The backend returned an unexpected response.");
       setMessages((current) => [...current, { role: "assistant", content: payload.answer }]);
       setApiStatus("connected");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Could not reach M.A.R.S.";
-      setMessages((current) => [...current, { role: "assistant", content: message }]);
+      const errorMessage = error instanceof Error ? error.message : "Could not reach M.A.R.S.";
+      setMessages((current) => [...current, { role: "assistant", content: errorMessage }]);
       setApiStatus("disconnected");
     } finally {
       setSending(false);
     }
   }
 
+  const recentChats = [...chats].sort((a, b) => b.updatedAt - a.updatedAt);
+
   return (
     <main className="mars-app">
-      <aside className="sidebar">
+      {historyOpen && <button className="sidebar-scrim" aria-label="Close history" onClick={() => setHistoryOpen(false)} />}
+      <aside className={historyOpen ? "sidebar mobile-open" : "sidebar"}>
         <button className="brand" onClick={newChat} aria-label="M.A.R.S. new chat">
           <span className="brand-mark">M</span><span>M.A.R.S.</span>
         </button>
         <button className="new-chat" onClick={newChat}><span>＋</span> New chat</button>
-        <div className="sidebar-label">YOUR SPACE</div>
-        <p className="sidebar-empty">Your recent chats will appear here.</p>
+        <div className="sidebar-section-head">
+          <div className="sidebar-label">YOUR CHATS</div>
+          <span className="history-count">{chats.length}</span>
+        </div>
+        <div className="history-list">
+          {recentChats.length ? recentChats.map((chat) => (
+            <div className={chat.id === currentChatId ? "history-item active" : "history-item"} key={chat.id}>
+              <button className="history-open" onClick={() => openChat(chat)} title={chat.title}>
+                <span className="history-icon">◷</span><span className="history-title">{chat.title}</span>
+              </button>
+              <button className="history-delete" onClick={() => deleteChat(chat.id)} aria-label={"Delete " + chat.title} title="Delete chat">×</button>
+            </div>
+          )) : <p className="sidebar-empty">Your conversations will appear here.</p>}
+        </div>
         <div className="sidebar-bottom">
           <div className="region-note"><span className="region-dot" /> Nigeria-first, globally aware</div>
           <div className="connection"><span className={`connection-dot ${apiStatus}`} />{apiStatus === "checking" ? "Connecting…" : apiStatus === "connected" ? "Connected" : "Offline"}</div>
@@ -151,14 +228,27 @@ export default function HomePage() {
 
       <section className="chat-area">
         <header className="topbar">
-          <div className="mobile-brand"><span className="brand-mark">M</span> M.A.R.S.</div>
-          <div className="mode-picker" aria-label="Choose mode">
-            <button className={mode === "standard" ? "mode-option selected" : "mode-option"} onClick={() => setMode("standard")}>Standard</button>
-            <button className={mode === "dev" ? "mode-option selected" : "mode-option"} onClick={() => setMode("dev")}>Dev</button>
+          <div className="mobile-brand">
+            <button className="history-toggle" onClick={() => setHistoryOpen(true)} aria-label="Open chat history">☰</button>
+            <span className="brand-mark">M</span> M.A.R.S.
+          </div>
+          <div className="topbar-actions">
+            <button className="top-new-chat" onClick={newChat}>＋ <span>New chat</span></button>
+            <div className="mode-picker" aria-label="Choose mode">
+              <button className={mode === "standard" ? "mode-option selected" : "mode-option"} onClick={() => setMode("standard")}>Standard</button>
+              <button className={mode === "dev" ? "mode-option selected" : "mode-option"} onClick={() => setMode("dev")}>Dev</button>
+            </div>
           </div>
         </header>
 
-        <div className={messages.length ? "conversation has-messages" : "conversation"}>
+        <div
+          ref={conversationRef}
+          className={messages.length ? "conversation has-messages" : "conversation"}
+          onScroll={(event) => {
+            const element = event.currentTarget;
+            stickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 100;
+          }}
+        >
           {messages.length === 0 ? (
             <div className="welcome">
               <div className="welcome-mark">M</div>
@@ -171,16 +261,17 @@ export default function HomePage() {
           ) : (
             <div className="message-list">
               {messages.map((message, index) => (
-                <article className={`message ${message.role}`} key={`${message.role}-${index}`}>
+                <article className={`message ${message.role}`} key={`${currentChatId}-${index}`}>
                   {message.role === "assistant" && <div className="assistant-mark">M</div>}
                   <div className="message-content">
                     {message.role === "user" && <span className="message-label">You</span>}
-                    <p>{message.content}</p>
+                    {message.role === "assistant"
+                      ? <MarkdownText content={message.content} />
+                      : <p className="user-text">{message.content}</p>}
                   </div>
                 </article>
               ))}
               {sending && <article className="message assistant"><div className="assistant-mark">M</div><div className="message-content"><p className="thinking">Thinking<span>.</span><span>.</span><span>.</span></p></div></article>}
-              <div ref={bottomRef} />
             </div>
           )}
         </div>
@@ -192,7 +283,11 @@ export default function HomePage() {
               ref={composerRef}
               id="mars-composer"
               value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
+              onChange={(event) => {
+                setPrompt(event.target.value);
+                event.currentTarget.style.height = "auto";
+                event.currentTarget.style.height = Math.min(event.currentTarget.scrollHeight, 180) + "px";
+              }}
               placeholder="Message M.A.R.S."
               rows={1}
               onKeyDown={(event) => {
@@ -203,7 +298,7 @@ export default function HomePage() {
               }}
             />
             <div className="composer-footer">
-              <span className="composer-hint">{mode === "standard" ? "Standard mode" : "Dev mode"}</span>
+              <span className="composer-hint">{mode === "standard" ? "Standard mode" : "Dev mode"} · Enter to send</span>
               <button className="send-button" type="submit" aria-label="Send message" disabled={!prompt.trim() || sending}>{sending ? "…" : "↑"}</button>
             </div>
           </form>
