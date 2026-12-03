@@ -26,7 +26,10 @@ const suggestions = [
 ];
 
 function makeChat(): ChatEntry {
-  return { id: "mars-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7), title: "New chat", messages: [], updatedAt: Date.now() };
+  const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? "mars-" + crypto.randomUUID()
+    : "mars-" + Date.now() + "-" + Math.random().toString(36).slice(2, 12);
+  return { id, title: "New chat", messages: [], updatedAt: Date.now() };
 }
 
 function titleFrom(messages: Message[]): string {
