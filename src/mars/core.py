@@ -23,7 +23,7 @@ MAX_CONTEXT_MESSAGES = 40
 MAX_CONTEXT_CHARS = 28000
 SUMMARY_ITEM_CHARS = 360
 _CORRECTION_SIGNAL = re.compile(
-    r"\b(?:no[, ]|actually|i meant|i said|i prefer|i want|keep it|please use|"
+    r"\b(?:no|actually|i meant|i said|i prefer|i want|keep it|please use|"
     r"not (?:the|that|this|what)|that's wrong|you misunderstood|don't|do not|"
     r"stop|instead|correction)\b",
     re.IGNORECASE,
