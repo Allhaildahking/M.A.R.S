@@ -325,3 +325,23 @@ def test_short_history_is_preserved_without_summary() -> None:
     compacted = Mars._compact_history(history)
 
     assert compacted == history
+
+def test_long_history_keeps_older_numbered_options_for_references() -> None:
+    history = [
+        Message(role="user", content="Give me two design directions."),
+        Message(
+            role="assistant",
+            content="Two directions:\\n1. Bright editorial layout.\\n2. Dark minimal workspace.",
+        ),
+    ]
+    for index in range(24):
+        history.extend([
+            Message(role="user", content=f"Unrelated later topic {index}."),
+            Message(role="assistant", content=f"Answer to later topic {index}."),
+        ])
+
+    compacted = Mars._compact_history(history)
+
+    summary = compacted[0].content
+    assert "Earlier options/decision" in summary
+    assert "2. Dark minimal workspace." in summary
