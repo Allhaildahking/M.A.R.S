@@ -94,6 +94,67 @@ def test_interrupt_removes_unheard_assistant_turn(monkeypatch) -> None:
     assert [message.role for message in history] == ["user", "user", "assistant"]
 
 
+
+def test_end_event_clears_voice_conversation(monkeypatch) -> None:
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "test-twilio-token")
+    monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://voice.example.test")
+    engine = Mars(provider=EchoProvider())
+    client = TestClient(create_app(mars=engine))
+    headers = signed_headers("wss://voice.example.test/voice/ws")
+
+    with client.websocket_connect("/voice/ws", headers=headers) as websocket:
+        websocket.send_json({"type": "setup", "sessionId": "ended-session"})
+        websocket.send_json({
+            "type": "prompt",
+            "voicePrompt": "What is MARS?",
+            "last": True,
+        })
+        websocket.receive_json()
+        assert engine.conversations.get("ended-session").messages
+        websocket.send_json({"type": "end"})
+
+    with pytest.raises(KeyError, match="Unknown conversation"):
+        engine.conversations.get("ended-session")
+
+
+def test_voice_session_registry_bounds_and_expires_sessions() -> None:
+    from mars.voice import VoiceSessionRegistry
+
+    registry = VoiceSessionRegistry(max_sessions=1, idle_ttl_seconds=10)
+    assert not registry.start("")
+    assert registry.start("call-1", now=100)
+    assert registry.start("call-1", now=105)  # Reconnect reuses the existing call.
+    assert not registry.start("call-2", now=105)
+    assert registry.prune(now=115) == 1
+    assert registry.start("call-2", now=115)
+
+
+def test_voice_session_registry_trims_old_complete_turns() -> None:
+    from mars.conversation import Conversation
+    from mars.core import Message
+    from mars.voice import VoiceSessionRegistry
+
+    registry = VoiceSessionRegistry(max_history_messages=4)
+    conversation = Conversation(
+        id="call-1",
+        messages=[
+            Message(role="user", content="old question"),
+            Message(role="assistant", content="old answer"),
+            Message(role="user", content="recent question"),
+            Message(role="assistant", content="recent answer"),
+            Message(role="user", content="latest question"),
+            Message(role="assistant", content="latest answer"),
+        ],
+    )
+    assert registry.trim_history(conversation) == 2
+    assert [message.content for message in conversation.messages] == [
+        "recent question",
+        "recent answer",
+        "latest question",
+        "latest answer",
+    ]
+
+
 def test_incoming_call_rejects_non_origin_public_url(monkeypatch) -> None:
     monkeypatch.setenv("TWILIO_AUTH_TOKEN", "test-twilio-token")
     monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://voice.example.test/untrusted-path")
