@@ -21,15 +21,15 @@ logger = logging.getLogger(__name__)
 
 
 _CREATOR_QUESTION = re.compile(
-    r"^(?:(?:please|hey|okay|ok),?\\s+)?"
-    r"(?:who\\s+(?:created|made|built|developed)\\s+you|"
-    r"who\\s+is\\s+(?:your\\s+)?creator|"
-    r"who\\s+(?:created|made|built|developed)\\s+m\\.?a\\.?r\\.?s\\.?)"
-    r"[?!.\\s]*$",
+    r"^(?:(?:please|hey|okay|ok),?\s+)?"
+    r"(?:who\s+(?:created|made|built|developed)\s+you|"
+    r"who\s+is\s+(?:your\s+)?creator|"
+    r"who\s+(?:created|made|built|developed)\s+m\.?a\.?r\.?s\.?)"
+    r"[?!.\s]*$",
     re.IGNORECASE,
 )
 _CREATOR_CORRECTION = re.compile(
-    r"^\\s*(?:who|the\\s+creator),?\\s+not\\s+why[?!.\\s]*$",
+    r"^\s*(?:who|the\s+creator),?\s+not\s+why[?!.\s]*$",
     re.IGNORECASE,
 )
 
