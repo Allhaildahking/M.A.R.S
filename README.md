@@ -22,7 +22,12 @@ Core principles:
 ## Implemented capabilities
 
 - Structured model-driven tool loop with permission enforcement
-- Long-term memory and bounded short-term conversation sessions (500-session cap, 2-hour idle expiry, least-recently-used eviction)
+- Long-term memory and bounded short-term conversation sessions (500-session cap, 2-hour idle expiry, least-recently-used eviction, 120-message transcript cap)
+- Conversation-aware context compaction that preserves recent turns, older topic references, and explicit user corrections
+- Browser transcript restoration after backend session loss, with server-side conversation state taking precedence when available
+- Shared web/voice reasoning and continuity policy, with bounded voice transcript retention
+- Separate browser chat history, new-chat switching, and transcript persistence
+- Safe Markdown rendering for assistant replies, including headings, emphasis, lists, links, quotes, and fenced code
 - Read-only web search returning normalized, deduplicated, labeled sources
 - Combined multi-source research: search, deduplicate, and fetch up to three public pages in one bounded tool call
 - Public web-page retrieval with readable text extraction and content limits
@@ -32,6 +37,21 @@ Core principles:
 - Default API capability registry exposes research and task-planning tools to both web and voice
   interfaces under the same read-only permission boundary
 - Persistent task-plan lifecycle with dependency readiness, explicit approval gates, and step status tracking; lifecycle updates never execute external actions
+
+## Chat workspace and conversation continuity
+
+The Next.js workspace keeps the composer anchored while the transcript scrolls independently.
+Chat history is stored per conversation in browser storage, with separate new-chat and reopen
+behaviour. The UI restores the previous transcript and sends a bounded history window so a
+new backend process can rehydrate an otherwise empty session. Existing live backend history is
+never overwritten by stale browser content.
+
+The core reasoning boundary applies the same continuity policy to web and voice: recent turns
+are retained, older turns are compacted into an extractive summary, and user corrections are
+carried forward as active constraints. Conversation storage is bounded to 120 messages per
+session; model context is bounded to 40 messages / 28,000 characters before summarization.
+Ambiguous references are clarified rather than silently guessed. Assistant text replies are
+rendered as safe Markdown; voice responses retain a speech-first instruction set.
 
 ## Identity and response contract
 
