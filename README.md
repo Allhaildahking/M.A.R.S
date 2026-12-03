@@ -22,7 +22,7 @@ Core principles:
 ## Implemented capabilities
 
 - Structured model-driven tool loop with permission enforcement
-- Long-term memory and short-term conversation sessions
+- Long-term memory and bounded short-term conversation sessions (500-session cap, 2-hour idle expiry, least-recently-used eviction)
 - Read-only web search returning normalized, deduplicated, labeled sources
 - Combined multi-source research: search, deduplicate, and fetch up to three public pages in one bounded tool call
 - Public web-page retrieval with readable text extraction and content limits
