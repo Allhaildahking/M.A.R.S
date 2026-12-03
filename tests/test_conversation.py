@@ -1,4 +1,4 @@
-from mars.conversation import Conversation, ConversationStore
+from mars.conversation import ConversationStore
 
 
 class FakeClock:
@@ -82,6 +82,7 @@ def test_conversation_bounds_stored_messages_on_complete_turn_boundaries() -> No
     conversation = ConversationStore().get_or_create("bounded")
     conversation.max_messages = 4
     for index in range(6):
-        conversation.add(Message(role="user" if index % 2 == 0 else "assistant", content=str(index)))
+        role = "user" if index % 2 == 0 else "assistant"
+        conversation.add(Message(role=role, content=str(index)))
 
     assert [message.content for message in conversation.messages] == ["2", "3", "4", "5"]
