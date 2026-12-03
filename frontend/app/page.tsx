@@ -180,7 +180,18 @@ export default function HomePage() {
     if (!value || sending || !currentChatId) return;
 
     const requestChatId = currentChatId;
-    const outgoingHistory = messages.slice(-MAX_HISTORY_MESSAGES).map((item) => ({
+    const correctionPattern = /(?:^\\s*no[, ]|i meant|i said|not that|not what|that's wrong|you misunderstood|don't|do not|stop|instead|correction)/i;
+    const olderCorrections = messages.filter(
+      (item) => item.role === "user" && correctionPattern.test(item.content),
+    ).slice(-8);
+    const selectedHistory = new Set<Message>();
+    const restoredMessages = [...olderCorrections, ...messages.slice(-MAX_HISTORY_MESSAGES + 8)]
+      .filter((item) => {
+        if (selectedHistory.has(item)) return false;
+        selectedHistory.add(item);
+        return true;
+      });
+    const outgoingHistory = restoredMessages.map((item) => ({
       ...item,
       content: item.content.slice(-12000),
     }));
