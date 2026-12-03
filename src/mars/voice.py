@@ -265,7 +265,8 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                         }))
                     else:
                         logger.info(
-                            "Conversation Relay session connected (connection_type=%s, active_sessions=%s).",
+                            "Conversation Relay session connected "
+                            "(connection_type=%s, active_sessions=%s).",
                             event.get("connectionType", "initial"),
                             sessions.active_count,
                         )
@@ -293,7 +294,9 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                     if not prompt:
                         continue
                     if not session_id:
-                        candidate_id = str(event.get("sessionId") or event.get("callSid") or "").strip()
+                        candidate_id = str(
+                            event.get("sessionId") or event.get("callSid") or ""
+                        ).strip()
                         if not sessions.start(candidate_id):
                             await websocket.send_text(json.dumps({
                                 "type": "text",
