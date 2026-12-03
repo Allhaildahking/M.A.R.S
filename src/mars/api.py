@@ -15,6 +15,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 
 from .config import settings
+from .conversation import SQLiteConversationStore
 from .core import Mars, Message
 from .providers import GeminiProvider
 from .tools import (
@@ -72,7 +73,16 @@ def _build_mars() -> Mars:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="MARS is not configured with a model API key.",
         )
-    return Mars(provider=GeminiProvider(), tools=_build_tool_registry())
+    conversation_store = (
+        SQLiteConversationStore(settings.conversation_db_path)
+        if settings.conversation_db_path
+        else None
+    )
+    return Mars(
+        provider=GeminiProvider(),
+        tools=_build_tool_registry(),
+        conversation_store=conversation_store,
+    )
 
 
 def create_app(*, mars: Mars | None = None, api_token: str | None = None) -> FastAPI:
