@@ -183,7 +183,7 @@ export default function HomePage() {
     if (!value || sending || !currentChatId) return;
 
     const requestChatId = currentChatId;
-    const correctionPattern = /(?:^\\s*no[, ]|i meant|i said|not that|not what|that's wrong|you misunderstood|don't|do not|stop|instead|correction)/i;
+    const correctionPattern = /\b(?:no|actually|i meant|i said|i prefer|i want|keep it|please use|not (?:the|that|this|what)|that's wrong|you misunderstood|don't|do not|stop|instead|correction)\b/i;
     const olderCorrections = messages.filter(
       (item) => item.role === "user" && correctionPattern.test(item.content),
     ).slice(-8);
