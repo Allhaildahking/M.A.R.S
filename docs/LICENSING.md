@@ -40,19 +40,34 @@ override those terms.
 
 ## Audit status and release gate
 
-The repository's current dependency declarations use version ranges and do not
-include Python or npm lockfiles. The existing CI pip-audit job checks known
-vulnerabilities; it is not a licence-compliance audit.
+The repository's dependency declarations currently use version ranges and do
+not include Python or npm lockfiles. CI therefore records the versions resolved
+in each run; this is a time-stamped snapshot, not a reproducible dependency
+lock. The existing CI pip-audit job checks known vulnerabilities; it is not a
+licence-compliance audit.
+
+The CI licence-inventory artifact includes machine-readable Python/npm reports,
+a per-package manifest, and copies of available upstream licence/notice text
+files found in the installed environments. Any package for which no matching
+text file is found is explicitly flagged for manual follow-up. The collector
+also includes nested licence files where they are present (important for
+bundled native libraries such as libvips). The artifact is an engineering aid,
+not a legal compatibility verdict, and is retained for a limited period by
+GitHub Actions.
 
 Before commercial distribution or issuing third-party licences, complete and
 record:
 
-1. A reproducible Python and frontend dependency inventory, including
-   transitive dependencies.
-2. A licence identification and compatibility review for every dependency
-   and bundled asset.
-3. A review of any copied, adapted, generated, or vendored code and its origin.
-4. A legal review of the custom licence and any separate commercial agreement.
+1. Commit reproducible Python and frontend lockfiles, then regenerate and
+   review the inventory against those exact locked versions.
+2. Resolve every missing-text flag and verify the collected texts/notices
+   against the upstream release corresponding to each installed version.
+3. Review licence compatibility and any source, relinking, attribution, or
+   notice obligations for every dependency and bundled asset, including
+   transitive/native components.
+4. Review copied, adapted, generated, or vendored code and record its origin.
+5. Obtain legal review of the custom licence and any separate commercial
+   agreement.
 
 No conclusion that all dependency licences are compatible is made by this
 document. No third-party component is claimed as original M.A.R.S. work.
