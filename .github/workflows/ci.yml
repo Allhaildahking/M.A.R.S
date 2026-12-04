@@ -74,7 +74,7 @@ jobs:
           python -m pip install -e .
           python -m pip install pip-licenses
 
-      - name: Install frontend runtime dependencies and inventory tool
+      - name: Install frontend dependency tree (including development tools) and inventory tool
         working-directory: frontend
         run: |
           npm install
@@ -89,7 +89,10 @@ jobs:
       - name: Generate frontend licence inventory
         working-directory: frontend
         run: |
-          npx license-checker --production --json --out ../license-reports/npm.json
+          npx license-checker --json --out ../license-reports/npm.json
+
+      - name: Collect upstream licence and notice texts
+        run: python scripts/build_third_party_notices.py
 
       - name: Upload licence inventory
         uses: actions/upload-artifact@v4
