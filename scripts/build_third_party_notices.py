@@ -10,7 +10,6 @@ from __future__ import annotations
 import importlib.metadata as metadata
 import json
 import re
-import shutil
 from pathlib import Path
 
 ROOT = Path.cwd()
@@ -68,8 +67,8 @@ def collect_python():
                 candidates.append(Path(dist.locate_file(item)))
         folder = TEXT_DIR / "python" / f"{safe_name(name)}-{safe_name(version)}"
         copied = []
-        for source in candidates:
-            target = folder / source.name
+        for index, source in enumerate(candidates, start=1):
+            target = folder / f"{index:02d}-{safe_name(source.parent.name)}-{source.name}"
             if copy_text(source, target):
                 copied.append(str(target.relative_to(REPORTS)))
         records.append({
@@ -110,8 +109,8 @@ def collect_npm():
                 unique.append(source)
         folder = TEXT_DIR / "npm" / f"{safe_name(name)}-{safe_name(version)}"
         copied = []
-        for source in unique:
-            target = folder / source.name
+        for index, source in enumerate(unique, start=1):
+            target = folder / f"{index:02d}-{safe_name(source.parent.name)}-{source.name}"
             if copy_text(source, target):
                 copied.append(str(target.relative_to(REPORTS)))
         records.append({
