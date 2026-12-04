@@ -86,12 +86,10 @@ jobs:
           pip-licenses --format=json --with-urls --with-license-file --output-file=license-reports/python.json
         working-directory: .
 
-      - name: Generate frontend licence inventories
+      - name: Generate frontend licence inventory
         working-directory: frontend
         run: |
-          npx license-checker --json --out ../license-reports/npm-all.json
-          npx license-checker --production --json --out ../license-reports/npm-production.json
-          npx license-checker --development --json --out ../license-reports/npm-development.json
+          npx license-checker --production --json --out ../license-reports/npm.json
 
       - name: Upload licence inventory
         uses: actions/upload-artifact@v4
