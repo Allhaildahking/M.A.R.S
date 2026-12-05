@@ -97,7 +97,7 @@ python -m pip install -e ".[dev]"
 
 On Windows, activate the environment with `.venv\\Scripts\\activate`.
 
-Copy `.env.example` to `.env`, then set the values needed for the features you want to use. Never commit real API keys or tokens. `GEMINI_API_KEY` is required for live Gemini responses; tests that do not make live provider calls should run without it.
+Copy `.env.example` to `.env`, then set the values needed for the features you want to use. Never commit real API keys or tokens. The default hosted inference route uses Groq and does not require self-hosting. Set `MARS_MODEL_API_KEY`; change `MARS_MODEL_BASE_URL` and `MARS_MODEL_NAME` to use another OpenAI-compatible host. Gemini remains optional and is selected explicitly with `MARS_MODEL_PROVIDER=gemini`; install its SDK with `pip install -e ".[gemini]"` only if you intend to use it.
 
 The API reads settings from environment variables. To load the values from the `.env` file you copied, start Uvicorn with `--env-file .env` (the installed `uvicorn[standard]` extra provides dotenv support):
 
@@ -105,9 +105,34 @@ The API reads settings from environment variables. To load the values from the `
 uvicorn mars.api:app --env-file .env --host 127.0.0.1 --port 8000
 ```
 
-Alternatively, export `GEMINI_API_KEY` and `MARS_API_TOKEN` in your shell before starting Uvicorn. On Windows PowerShell, you can set `$env:GEMINI_API_KEY` and `$env:MARS_API_TOKEN` first, then run the same command without `--env-file .env` if you do not want to load the file.
+Alternatively, export `MARS_MODEL_API_KEY` and `MARS_API_TOKEN` in your shell before starting Uvicorn. On Windows PowerShell, set `$env:MARS_MODEL_API_KEY` and `$env:MARS_API_TOKEN`. `GROQ_API_KEY` is also accepted as a provider-specific fallback.
 
 When running `uvicorn mars.api:app` locally, the health endpoint is `/health` and chat is served at `/v1/chat`. Both require the API token for chat requests as appropriate. On Vercel, the public health endpoint is `/api/health`; the API service also exposes `/v1/chat` so the dashboard proxy can use the same versioned chat path in both environments. Do not put `MARS_API_TOKEN` in a `NEXT_PUBLIC_*` variable or browser-side code.
+
+## Hosted model providers
+
+M.A.R.S. does not run an inference server. Its default backend sends requests to
+Groq's hosted OpenAI-compatible API using the model configured in
+`MARS_MODEL_NAME`. The current example uses `openai/gpt-oss-20b`, which supports
+tool use on Groq. Provider/model availability and free-tier quotas can change.
+
+The provider adapter also works with other OpenAI-compatible hosted services.
+Change all three settings together when switching providers:
+
+| Provider | Base URL |
+|---|---|
+| Groq | `https://api.groq.com/openai/v1` |
+| OpenRouter | `https://openrouter.ai/api/v1` |
+| Cerebras | `https://api.cerebras.ai/v1` |
+| Together | `https://api.together.xyz/v1` |
+
+Set `MARS_MODEL_PROVIDER` to a descriptive provider name, `MARS_MODEL_API_KEY`
+to that provider's key, `MARS_MODEL_BASE_URL` to its API base URL, and
+`MARS_MODEL_NAME` to a model currently available on that provider. These
+services are hosted by their providers; M.A.R.S. does not require a self-hosted
+model. Free tiers are subject to provider-specific quotas, availability, and
+terms. Gemini remains available as an optional legacy route by setting
+`MARS_MODEL_PROVIDER=gemini`, install `mars-ai[gemini]`, and set `GEMINI_API_KEY`.
 
 ### Run tests and inspect coverage
 
@@ -137,19 +162,19 @@ Keep these variables server-side. Never use a `NEXT_PUBLIC_*` prefix for the tok
 
 ### Run a live research smoke test
 
-This calls the configured Gemini model and the live web search service. It may use API quota and requires an internet connection.
+This calls the configured hosted model and the live web search service. It uses provider quota and requires an internet connection.
 
 Linux/macOS:
 
 ```bash
-export GEMINI_API_KEY="your-key"
+export MARS_MODEL_API_KEY="your-key"
 python scripts/smoke_test_research.py
 ```
 
 Windows PowerShell:
 
 ```powershell
-$env:GEMINI_API_KEY = "your-key"
+$env:MARS_MODEL_API_KEY = "your-key"
 python scripts/smoke_test_research.py
 ```
 
@@ -233,13 +258,13 @@ Calling `start_step` only changes the tracked status to `in_progress`; it does n
 
 ```python
 from mars.core import Mars
-from mars.providers import GeminiProvider
+from mars.providers import OpenAICompatibleProvider
 from mars.tools import ToolPermission, ToolRegistry, register_web_research_tools
 
 tools = ToolRegistry()
 register_web_research_tools(tools)
 
-mars = Mars(provider=GeminiProvider(), tools=tools)
+mars = Mars(provider=OpenAICompatibleProvider(api_key='your-provider-key', base_url='https://api.groq.com/openai/v1', model='openai/gpt-oss-20b'), tools=tools)
 answer = mars.respond(
     "Research recent developments in battery recycling and compare reliable sources.",
     allowed_permissions={ToolPermission.READ},
@@ -289,7 +314,7 @@ a separate deployment check.
 - Telegram/web interfaces
 - Scheduled workflows
 
-M.A.R.S. is distributed under the proprietary **M.A.R.S. Controlled Personal-Use License**. Private, non-commercial use is permitted only under its conditions, including visible attribution to Destiny Growrich in every running installation. Redistribution, commercial use, hosted service use, and sharing modified copies require separate written permission. See [LICENSE](LICENSE) and [docs/LICENSING.md](docs/LICENSING.md).
+M.A.R.S. original project code is distributed under the **MIT License**. Copyright remains with Destiny Growrich, and the MIT copyright and permission notice must be retained in copies or substantial portions. Third-party components retain their own licences. See [LICENSE](LICENSE) and [docs/LICENSING.md](docs/LICENSING.md).
 
 ## Deploy the web dashboard and API on Vercel
 
@@ -305,12 +330,12 @@ The repository includes a multi-service Vercel configuration:
 1. Import this repository into Vercel.
 2. In **Project Settings → Build and Deployment**, select **Services** as the framework.
 3. Keep the repository root as the project root so Vercel can read the root `vercel.json` and `requirements.txt`.
-4. Add `GEMINI_API_KEY` as a server-side environment variable on the API service if you want Gemini responses. Never add it to a `NEXT_PUBLIC_*` variable or commit it to Git.
+4. Add `MARS_MODEL_API_KEY` as a server-side environment variable on the API service. The default configuration uses Groq; set `MARS_MODEL_BASE_URL` and `MARS_MODEL_NAME` when selecting another OpenAI-compatible host. Never add provider keys to a `NEXT_PUBLIC_*` variable or commit them to Git.
 5. Add the same strong, private `MARS_API_TOKEN` to both the API service and the frontend service's server-side environment.
 6. Set `MARS_API_URL` on the frontend service to the direct URL of the FastAPI service, not the public frontend URL.
 7. Deploy, then check `/api/health` on the public deployment URL and send a test message through the dashboard.
 
-The health endpoint confirms that the API service starts. It does not verify that Gemini credentials work. Without `GEMINI_API_KEY`, the API uses the deterministic echo provider for basic connectivity checks.
+The health endpoint confirms that the API service starts. It does not verify that hosted model credentials or quota work. The model provider is created lazily when the first chat request arrives; without a configured provider key, chat returns a clear configuration error.
 
 The dashboard's server route proxies chat requests to the FastAPI service and keeps the bearer token out of browser code. Configure `MARS_API_URL` to the direct backend service URL and `MARS_API_TOKEN` as server-side environment variables for the frontend service. The backend must have the same token configured. Do not point `MARS_API_URL` at the public frontend URL, which can create a proxy loop. The Vercel rewrite routes public `/api/chat` through the frontend proxy and other `/api/*` endpoints, including `/api/health`, to FastAPI. The proxy uses the versioned `/v1/chat` route on the backend service.
 
