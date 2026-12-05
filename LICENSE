@@ -1,99 +1,21 @@
-M.A.R.S. CONTROLLED PERSONAL-USE LICENSE
-Version 1.0 — 3 December 2026
+MIT License
 
-Copyright (c) 2026 Destiny Growrich. All rights reserved.
+Copyright (c) 2026 Destiny Growrich
 
-IMPORTANT
-This is a custom, restricted-use licence. It is not an open-source licence and
-does not grant the broad permissions associated with MIT, Apache-2.0, or similar
-open-source licences.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-1. OWNER AND COVERED MATERIAL
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-“M.A.R.S.” means the original software, source code, object code, documentation,
-interface assets, and other materials in this repository that are owned by
-Destiny Growrich (the “Owner”). This licence does not claim ownership of
-third-party components, trademarks, services, or materials identified as
-belonging to others. Those remain subject to their respective terms.
-
-2. LIMITED PERSONAL PERMISSION
-
-Subject to every condition in this licence, the Owner grants an individual
-recipient a limited, personal, non-exclusive, non-transferable, revocable
-permission to:
-
-(a) download and run M.A.R.S. for private, non-commercial evaluation and
-    personal use; and
-(b) make modifications solely for that same private, non-commercial use.
-
-This permission is granted to the individual recipient only. It does not grant
-rights to an employer, company, client, organisation, or other person.
-
-3. ATTRIBUTION IS REQUIRED EVEN FOR PRIVATE USE
-
-Every permitted use, including use on a private computer or private network,
-must visibly and continuously credit the Owner.
-
-At minimum, the running M.A.R.S. interface must display:
-
-“M.A.R.S. — Created and owned by Destiny Growrich.”
-
-The attribution must be legible, reasonably prominent, and accessible during
-ordinary use. It must not be hidden, removed, obscured, misleadingly altered,
-or presented as credit to another person. Source copies and permitted private
-modifications must also retain the copyright notice, this licence, and the
-provenance notice.
-
-A private or offline deployment is not exempt from this attribution condition.
-
-4. RESTRICTIONS
-
-Unless the Owner gives separate prior written permission, you may not:
-
-(a) sell, rent, lease, sublicense, publish, distribute, or otherwise provide
-    M.A.R.S. or a copy of it to another person;
-(b) offer M.A.R.S. as a hosted service, SaaS product, managed service, or
-    commercial product;
-(c) use M.A.R.S. for paid client work, business operations, or other
-    commercial purposes;
-(d) publish, distribute, or share modified versions, forks, ports, or
-    derivative works;
-(e) remove or bypass copyright, provenance, attribution, or licence notices;
-(f) imply that the Owner endorses you, your organisation, or your product; or
-(g) transfer this permission to another person.
-
-Access to a public repository does not itself grant any permission beyond the
-limited permission expressly stated here.
-
-5. THIRD-PARTY MATERIALS
-
-Third-party dependencies and assets are not relicensed by this document.
-You are responsible for complying with their separate licences and terms.
-This licence does not grant rights to third-party trademarks, APIs, models,
-datasets, or hosted services.
-
-6. TERM AND TERMINATION
-
-This permission begins when you accept or exercise it. It terminates
-automatically if you materially breach its conditions. Upon termination, you
-must stop using M.A.R.S. and delete copies in your possession, except where
-retention is required by applicable law. The Owner may separately grant
-written permission for a particular use.
-
-7. NO WARRANTY
-
-To the maximum extent permitted by applicable law, M.A.R.S. is provided
-“AS IS”, without warranties or conditions of any kind. The Owner is not liable
-for claims or damages arising from use of the software, to the maximum extent
-permitted by applicable law.
-
-8. PERMISSIONS OUTSIDE THIS LICENCE
-
-Any permission not expressly granted above is reserved by the Owner. Requests
-for commercial, organisational, redistribution, hosted-service, or other
-expanded rights must be approved separately in writing by the Owner.
-
-9. ACCEPTANCE
-
-By downloading, installing, running, or modifying M.A.R.S., you agree to the
-conditions of this licence. If you do not agree, do not use the software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
