@@ -97,7 +97,7 @@ python -m pip install -e ".[dev]"
 
 On Windows, activate the environment with `.venv\\Scripts\\activate`.
 
-Copy `.env.example` to `.env`, then set the values needed for the features you want to use. Never commit real API keys or tokens. The default hosted inference route uses Groq and does not require self-hosting. Set `MARS_MODEL_API_KEY`; change `MARS_MODEL_BASE_URL` and `MARS_MODEL_NAME` to use another OpenAI-compatible host. Gemini remains optional and is selected explicitly with `MARS_MODEL_PROVIDER=gemini`.
+Copy `.env.example` to `.env`, then set the values needed for the features you want to use. Never commit real API keys or tokens. The default hosted inference route uses Groq and does not require self-hosting. Set `MARS_MODEL_API_KEY`; change `MARS_MODEL_BASE_URL` and `MARS_MODEL_NAME` to use another OpenAI-compatible host. Gemini remains optional and is selected explicitly with `MARS_MODEL_PROVIDER=gemini`; install its SDK with `pip install -e ".[gemini]"` only if you intend to use it.
 
 The API reads settings from environment variables. To load the values from the `.env` file you copied, start Uvicorn with `--env-file .env` (the installed `uvicorn[standard]` extra provides dotenv support):
 
@@ -132,7 +132,7 @@ to that provider's key, `MARS_MODEL_BASE_URL` to its API base URL, and
 services are hosted by their providers; M.A.R.S. does not require a self-hosted
 model. Free tiers are subject to provider-specific quotas, availability, and
 terms. Gemini remains available as an optional legacy route by setting
-`MARS_MODEL_PROVIDER=gemini` and `GEMINI_API_KEY`.
+`MARS_MODEL_PROVIDER=gemini`, install `mars-ai[gemini]`, and set `GEMINI_API_KEY`.
 
 ### Run tests and inspect coverage
 
