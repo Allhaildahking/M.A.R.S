@@ -109,6 +109,31 @@ Alternatively, export `MARS_MODEL_API_KEY` and `MARS_API_TOKEN` in your shell be
 
 When running `uvicorn mars.api:app` locally, the health endpoint is `/health` and chat is served at `/v1/chat`. Both require the API token for chat requests as appropriate. On Vercel, the public health endpoint is `/api/health`; the API service also exposes `/v1/chat` so the dashboard proxy can use the same versioned chat path in both environments. Do not put `MARS_API_TOKEN` in a `NEXT_PUBLIC_*` variable or browser-side code.
 
+## Hosted model providers
+
+M.A.R.S. does not run an inference server. Its default backend sends requests to
+Groq's hosted OpenAI-compatible API using the model configured in
+`MARS_MODEL_NAME`. The current example uses `openai/gpt-oss-20b`, which supports
+tool use on Groq. Provider/model availability and free-tier quotas can change.
+
+The provider adapter also works with other OpenAI-compatible hosted services.
+Change all three settings together when switching providers:
+
+| Provider | Base URL |
+|---|---|
+| Groq | `https://api.groq.com/openai/v1` |
+| OpenRouter | `https://openrouter.ai/api/v1` |
+| Cerebras | `https://api.cerebras.ai/v1` |
+| Together | `https://api.together.xyz/v1` |
+
+Set `MARS_MODEL_PROVIDER` to a descriptive provider name, `MARS_MODEL_API_KEY`
+to that provider's key, `MARS_MODEL_BASE_URL` to its API base URL, and
+`MARS_MODEL_NAME` to a model currently available on that provider. These
+services are hosted by their providers; M.A.R.S. does not require a self-hosted
+model. Free tiers are subject to provider-specific quotas, availability, and
+terms. Gemini remains available as an optional legacy route by setting
+`MARS_MODEL_PROVIDER=gemini` and `GEMINI_API_KEY`.
+
 ### Run tests and inspect coverage
 
 ```bash
