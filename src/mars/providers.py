@@ -5,6 +5,8 @@ Project: MARS (Multifunctional Autonomous Reasoning System)
 Provenance marker: MARS-DG-2026
 """
 
+from __future__ import annotations
+
 import json
 import logging
 import re
@@ -12,8 +14,12 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-from google import genai
-from google.genai import types
+try:
+    from google import genai
+    from google.genai import types
+except ImportError:  # Gemini is an optional provider extra.
+    genai = None
+    types = None
 
 from .config import settings
 from .core import Message
@@ -252,6 +258,8 @@ class GeminiProvider:
         self.fallback_model = (
             fallback_model if fallback_model is not None else settings.gemini_fallback_model
         )
+        if client is None and genai is None:
+            raise RuntimeError("Gemini support requires installing the optional mars-ai[gemini] extra.")
         self.client = client or genai.Client(api_key=api_key or settings.gemini_api_key)
 
     @staticmethod
