@@ -1,5 +1,8 @@
+from types import SimpleNamespace
+
 from fastapi.testclient import TestClient
 
+import mars.api as api_module
 from mars.api import _build_mars, _build_tool_registry, create_app
 from mars.core import Mars
 from mars.providers import EchoProvider, OpenAICompatibleProvider
@@ -130,13 +133,18 @@ def test_chat_rejects_oversized_restored_history() -> None:
 
 
 def test_default_backend_uses_hosted_provider_without_gemini_key(monkeypatch) -> None:
-    from mars.config import settings
-
-    monkeypatch.setattr(settings, "model_provider", "groq")
-    monkeypatch.setattr(settings, "model_api_key", "test-provider-key")
-    monkeypatch.setattr(settings, "model_base_url", "https://api.groq.com/openai/v1")
-    monkeypatch.setattr(settings, "model_name", "openai/gpt-oss-20b")
-    monkeypatch.setattr(settings, "gemini_api_key", None)
+    monkeypatch.setattr(
+        api_module,
+        "settings",
+        SimpleNamespace(
+            model_provider="groq",
+            model_api_key="test-provider-key",
+            model_base_url="https://api.groq.com/openai/v1",
+            model_name="openai/gpt-oss-20b",
+            model_timeout_seconds=45,
+            conversation_db_path=None,
+        ),
+    )
 
     engine = _build_mars()
 
