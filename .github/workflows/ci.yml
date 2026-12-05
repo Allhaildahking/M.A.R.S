@@ -56,3 +56,47 @@ jobs:
         run: python -m pip install -e . "pip-audit>=2.7"
       - name: Audit installed dependencies
         run: pip-audit
+
+  licence-inventory:
+    name: Build third-party licence inventory
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install backend runtime dependencies and inventory tool
+        run: |
+          python -m pip install -e .
+          python -m pip install pip-licenses
+
+      - name: Install frontend dependency tree (including development tools) and inventory tool
+        working-directory: frontend
+        run: |
+          npm install
+
+      - name: Generate licence inventories
+        run: |
+          mkdir -p license-reports
+          pip-licenses --format=json --with-urls --with-license-file --output-file=license-reports/python.json
+        working-directory: .
+
+      - name: Generate frontend licence inventory
+        working-directory: frontend
+        run: |
+          npx --yes --package=license-checker license-checker --json --out ../license-reports/npm.json
+
+      - name: Collect upstream licence and notice texts
+        run: python scripts/build_third_party_notices.py
+
+      - name: Upload licence inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: mars-third-party-licence-inventory
+          path: license-reports/
+          if-no-files-found: error
+          retention-days: 30
