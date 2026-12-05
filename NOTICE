@@ -1,23 +1,21 @@
-MARS PROVENANCE NOTICE
+M.A.R.S. THIRD-PARTY AND PROVENANCE NOTICE
 
-Project: MARS
-Full name: Multifunctional Autonomous Reasoning System
+Project: M.A.R.S. — Multifunctional Autonomous Reasoning System
 Repository: github.com/Allhaildahking/M.A.R.S
-Provenance marker: MARS-DG-2026
 
 Copyright (c) 2026 Destiny Growrich.
 
-The MARS source tree is original project work maintained in this repository.
-The provenance marker above is intentionally repeated in source metadata to make
-the project's origin and repository history easier to identify.
+The original M.A.R.S. project code and documentation are licensed under the
+MIT License in the repository-root LICENSE file. The copyright notice above
+must be retained in copies and substantial portions of the project.
 
-M.A.R.S. is subject to the M.A.R.S. Controlled Personal-Use License in the
-repository-root LICENSE file. That licence permits individual private,
-non-commercial evaluation and personal use only, subject to its conditions,
-including visible attribution in every running installation. It does not
-authorize redistribution, commercial use, hosted-service use, or sharing
-modified copies without separate prior written permission from the owner.
+The application may display the project attribution:
+"M.A.R.S. — Created and owned by Destiny Growrich."
+That attribution identifies the project's creator; it does not imply that
+third-party dependencies, models, APIs, datasets, or services were created
+or endorsed by Destiny Growrich.
 
-This notice is a provenance statement and does not replace or expand the
-permissions in LICENSE. Third-party dependencies remain subject to their own
-licenses and terms.
+Third-party components remain subject to their own licence terms. See
+docs/LICENSING.md and the automated dependency inventory for notices and
+component-specific obligations. This notice does not relicense third-party
+materials or override their terms.
