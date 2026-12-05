@@ -76,7 +76,7 @@ def main() -> int:
 
     print("\nMARS answer:\n")
     print(answer)
-    urls = re.findall(r"https?://[^\\s)\\]>]+", answer)
+    urls = re.findall(r"https?://\\S+", answer)
     if not answer.strip():
         print("\nFAIL: MARS returned an empty answer.")
         return 1
