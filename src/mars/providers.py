@@ -216,7 +216,11 @@ class OpenAICompatibleProvider:
                 continue
             raw_arguments = function.get("arguments") or "{}"
             try:
-                arguments = json.loads(raw_arguments) if isinstance(raw_arguments, str) else raw_arguments
+                arguments = (
+                    json.loads(raw_arguments)
+                    if isinstance(raw_arguments, str)
+                    else raw_arguments
+                )
             except ValueError as exc:
                 raise RuntimeError("Hosted model returned invalid tool-call JSON.") from exc
             if not isinstance(arguments, dict):
@@ -228,7 +232,10 @@ class OpenAICompatibleProvider:
             ))
         content = message.get("content") or ""
         if calls:
-            return ModelTurn(text=content if isinstance(content, str) else "", tool_calls=tuple(calls))
+            return ModelTurn(
+                text=content if isinstance(content, str) else "",
+                tool_calls=tuple(calls),
+            )
         if not isinstance(content, str) or not content.strip():
             raise RuntimeError("Hosted model provider returned neither text nor tool calls.")
         return ModelTurn(text=content)
@@ -259,7 +266,9 @@ class GeminiProvider:
             fallback_model if fallback_model is not None else settings.gemini_fallback_model
         )
         if client is None and genai is None:
-            raise RuntimeError("Gemini support requires installing the optional mars-ai[gemini] extra.")
+            raise RuntimeError(
+                "Gemini support requires installing the optional mars-ai[gemini] extra."
+            )
         self.client = client or genai.Client(api_key=api_key or settings.gemini_api_key)
 
     @staticmethod
