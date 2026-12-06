@@ -244,7 +244,10 @@ def test_openai_compatible_provider_serializes_tool_round_trip() -> None:
         Message(role="user", content="Find latest AI news."),
         Message(
             role="assistant",
-            content='{"text":"","tool_calls":[{"name":"web_search","arguments":{"query":"AI news"},"id":"call-1"}]}',
+            content=(
+                '{"text":"","tool_calls":[{"name":"web_search",'
+                '"arguments":{"query":"AI news"},"id":"call-1"}]}'
+            ),
         ),
         Message(
             role="tool",
