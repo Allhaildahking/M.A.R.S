@@ -114,6 +114,7 @@ def create_app(*, mars: Mars | None = None, api_token: str | None = None) -> Fas
             engine = _build_mars()
         return engine
 
+    @app.get("/api/health", response_model=HealthResponse)
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:
         return HealthResponse(status="ok", service="mars-api")
