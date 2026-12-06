@@ -22,6 +22,7 @@ dependencies = [
 [project.optional-dependencies]
 gemini = ["google-genai>=1.38.0"]
 dev = [
+  "google-genai>=1.38.0",
   "pytest>=8.3",
   "pytest-cov>=6.0",
   "ruff>=0.13",
