@@ -77,7 +77,7 @@ def main() -> int:
     print("\nMARS answer:\n")
     print(answer)
     # Match bare URLs and URLs embedded in Markdown links.
-    urls = [url.rstrip(".,;:!?") for url in re.findall(r"https?://[^\\s<>)\\]]+", answer)]
+    urls = [url.rstrip(".,;:!?") for url in re.findall(r"https?://[^\s<>)\]]+", answer)]
     if not answer.strip():
         print("\nFAIL: MARS returned an empty answer.")
         return 1
