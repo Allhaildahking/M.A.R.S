@@ -9,6 +9,7 @@ The API key is read from the environment and is never printed.
 
 from __future__ import annotations
 
+import re
 import sys
 
 from mars.config import settings
@@ -75,7 +76,8 @@ def main() -> int:
 
     print("\nMARS answer:\n")
     print(answer)
-    urls = [token.rstrip(".,;)>]") for token in answer.split() if token.startswith(("http://", "https://"))]
+    # Match bare URLs and URLs embedded in Markdown links.
+    urls = [url.rstrip(".,;:!?") for url in re.findall(r"https?://[^\\s<>)\\]]+", answer)]
     if not answer.strip():
         print("\nFAIL: MARS returned an empty answer.")
         return 1
