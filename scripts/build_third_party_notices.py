@@ -154,7 +154,10 @@ def main():
         lines.append("")
     lines.extend([
         "MISSING TEXT SUMMARY",
-        f"{len(missing)} of {len(records)} third-party package records had no matching text file copied.",
+        (
+            f"{len(missing)} of {len(records)} third-party package records "
+            "had no matching text file copied."
+        ),
         "Review third-party-notices-manifest.json and the per-package folders before distribution.",
         "",
     ])
