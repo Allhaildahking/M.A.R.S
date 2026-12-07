@@ -319,3 +319,37 @@ def test_openai_compatible_provider_forces_live_search_and_parses_tool_calls(
             call_id="call-live",
         ),
     )
+
+def test_openai_compatible_provider_sends_authenticated_chat_completion(monkeypatch) -> None:
+    import io
+    import json
+    import urllib.request
+
+    provider = OpenAICompatibleProvider(
+        api_key="test-key",
+        base_url="https://api.groq.com/openai/v1/",
+        model="openai/gpt-oss-20b",
+    )
+    observed: dict[str, object] = {}
+
+    def fake_urlopen(request, timeout):
+        observed["url"] = request.full_url
+        observed["authorization"] = request.get_header("Authorization")
+        observed["payload"] = json.loads(request.data.decode("utf-8"))
+        observed["timeout"] = timeout
+        return io.BytesIO(
+            b'{"choices":[{"message":{"role":"assistant","content":"Hosted reply"}}]}'
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    answer = provider.generate([Message(role="user", content="Hello MARS.")])
+
+    assert answer == "Hosted reply"
+    assert observed["url"] == "https://api.groq.com/openai/v1/chat/completions"
+    assert observed["authorization"] == "Bearer test-key"
+    assert observed["payload"]["model"] == "openai/gpt-oss-20b"
+    assert observed["payload"]["messages"] == [
+        {"role": "user", "content": "Hello MARS."}
+    ]
+    assert observed["timeout"] == 45
