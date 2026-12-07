@@ -28,6 +28,26 @@ licence metadata and collects available upstream licence/notice files. It is
 an evidence-gathering aid, not a legal compatibility verdict. Missing notice
 files and components with additional bundled libraries require manual review.
 
+## Findings from the current dependency snapshot
+
+The CI inventory generated on 7 December 2026 identified items that need
+attention before distributing bundled application builds:
+
+- `@img/sharp-libvips-linux-x64` is labelled `LGPL-3.0-or-later`. Its
+  bundled README also identifies LGPLv3-covered native libraries, alongside
+  components under other licences. Review the exact binary bundle, source and
+  relinking obligations before redistributing it.
+- `caniuse-lite` is labelled `CC-BY-4.0`; preserve the required attribution
+  for its browser-compatibility data.
+- Python `certifi` is labelled `MPL-2.0`; retain and review its notice.
+- The collector could not copy a licence text for Python `primp` 2.0.2 or
+  npm `client-only` 0.0.1. Their package metadata reports MIT, but the missing
+  text files remain manual follow-up items.
+
+These are findings from the dependency versions resolved by that CI run, not
+a permanent statement about every future install. Re-run the inventory when
+dependencies change and review the attached CI artifact before a release.
+
 ## Dependency audit and release gate
 
 The repository's dependency declarations currently use version ranges and do
