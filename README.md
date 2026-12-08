@@ -6,7 +6,7 @@ MARS — Multifunctional Autonomous Reasoning System
 > **Provenance marker:** `MARS-DG-2026`  
 > **Canonical repository:** github.com/Allhaildahking/M.A.R.S
 
-MARS is a modular personal AI system built to reason, remember, write, code, research, analyze markets, and eventually execute tasks through controlled tools.
+M.A.R.S. is a modular AI assistant with web and voice interfaces, a permission-checked tool system, hosted model-provider support, research tools, and task-plan drafting. It is an active foundation project, not a production-ready autonomous agent.
 
 Stage: Foundation / v0.1
 
@@ -22,7 +22,7 @@ Core principles:
 ## Implemented capabilities
 
 - Structured model-driven tool loop with permission enforcement
-- Long-term memory and bounded short-term conversation sessions (500-session cap, 2-hour idle expiry, least-recently-used eviction, 120-message transcript cap)
+- Bounded conversation sessions (500-session cap, 2-hour idle expiry, least-recently-used eviction, 120-message transcript cap); durable personal memory is not yet connected to the default runtime
 - Conversation-aware context compaction that preserves recent turns, older topic references, and explicit user corrections (pinned across transcript eviction)
 - Browser transcript restoration after backend session loss, with server-side conversation state taking precedence when available
 - Shared web/voice reasoning and continuity policy, with bounded voice transcript retention
@@ -36,7 +36,33 @@ Core principles:
 - Validated task-plan drafting with dependency and cycle checks
 - Default API capability registry exposes research and task-planning tools to both web and voice
   interfaces under the same read-only permission boundary
-- Persistent task-plan lifecycle with dependency readiness, explicit approval gates, and step status tracking; lifecycle updates never execute external actions
+
+## Current limitations and deployment safety
+
+M.A.R.S. is still a development/hackathon project. Automated tests passing does not mean
+that a public multi-user deployment is safe or production-ready.
+
+- **Private use only for now:** conversation IDs are session identifiers, not user identities.
+  Per-user session isolation and authentication are not implemented. Do not expose a shared
+  instance to multiple users or put private conversations on a public deployment.
+- **Protect model usage:** the dashboard server route adds the backend token on behalf of
+  browser requests. A public unauthenticated deployment can therefore expose the model
+  endpoint to abuse and unexpected provider costs. No per-user quotas or complete rate-limit
+  controls are currently provided. Keep the deployment access-restricted until these controls
+  exist.
+- **Research network hardening:** outbound URL validation checks hosts and redirects, but
+  DNS-rebinding protection through connection-time IP pinning remains a hardening item.
+  Treat research retrieval as untrusted input and do not use it as an execution authority.
+- **Memory scope:** conversation history and correction carry-forward are implemented;
+  durable personal facts/preferences are not yet wired into the default runtime.
+- **Task plans:** the API exposes task-plan drafting. Persistent task lifecycle operations are
+  available through the Python store API, but are not exposed as default chat tools.
+- **Live integrations:** mocked provider tests and local Twilio/WebSocket tests do not prove
+  live provider tool calls, carrier delivery, or a production deployment. Verify those
+  integrations separately before relying on them.
+
+Do not store secrets in the repository, browser storage, or NEXT_PUBLIC_* variables.
+Use server-side environment variables and restrict access to deployed services.
 
 ## Chat workspace and conversation continuity
 
@@ -48,7 +74,8 @@ never overwritten by stale browser content.
 
 The core reasoning boundary applies the same continuity policy to web and voice: recent turns
 are retained, older turns are compacted into an extractive summary, and user corrections are
-carried forward as active constraints. Conversation storage is bounded to 120 messages per
+carried forward as active constraints. This is conversation continuity, not a durable personal
+memory system: the default runtime does not currently attach the MemoryManager. Conversation storage is bounded to 120 messages per
 session; model context is bounded to 40 messages / 28,000 characters before summarization.
 Ambiguous references are clarified rather than silently guessed. Assistant text replies are
 rendered as safe Markdown; voice responses retain a speech-first instruction set.
@@ -141,7 +168,7 @@ pytest
 pytest --cov=mars --cov-report=term-missing
 ```
 
-CI enforces a minimum of 80% total line coverage. The current measured baseline is 84% across 57 tests, so the threshold is below the observed baseline while still catching meaningful regressions. If the test suite changes substantially, review the threshold rather than lowering it automatically.
+CI enforces a minimum of 80% total line coverage. The latest verified PR #34 CI run passed 121 backend tests with 86% coverage. These figures describe that run and may change as the code and test suite evolve.
 
 ### Run the dashboard locally
 
@@ -162,7 +189,7 @@ Keep these variables server-side. Never use a `NEXT_PUBLIC_*` prefix for the tok
 
 ### Run a live research smoke test
 
-This calls the configured hosted model and the live web search service. It uses provider quota and requires an internet connection.
+This calls the configured hosted model and live web search service. It uses provider quota and requires an internet connection.
 
 Linux/macOS:
 
@@ -314,7 +341,7 @@ a separate deployment check.
 - Telegram/web interfaces
 - Scheduled workflows
 
-M.A.R.S. original project code is distributed under the **MIT License**. Copyright remains with Destiny Growrich, and the MIT copyright and permission notice must be retained in copies or substantial portions. Third-party components retain their own licences. See [LICENSE](LICENSE) and [docs/LICENSING.md](docs/LICENSING.md).
+Original M.A.R.S. project code is distributed under the **MIT License**. Copyright remains with Destiny Growrich, and the MIT copyright and permission notice must be retained in copies or substantial portions. The MIT License permits commercial use, redistribution, and modification of the original project code. Third-party components retain their own licences and obligations; see [LICENSE](LICENSE), [NOTICE](NOTICE), and [docs/LICENSING.md](docs/LICENSING.md).
 
 ## Deploy the web dashboard and API on Vercel
 
@@ -330,12 +357,12 @@ The repository includes a multi-service Vercel configuration:
 1. Import this repository into Vercel.
 2. In **Project Settings → Build and Deployment**, select **Services** as the framework.
 3. Keep the repository root as the project root so Vercel can read the root `vercel.json` and `requirements.txt`.
-4. Add `MARS_MODEL_API_KEY` as a server-side environment variable on the API service. The default configuration uses Groq; set `MARS_MODEL_BASE_URL` and `MARS_MODEL_NAME` when selecting another OpenAI-compatible host. Never add provider keys to a `NEXT_PUBLIC_*` variable or commit them to Git.
+4. Add `MARS_MODEL_API_KEY` as a server-side environment variable on the API service. The default configuration uses Groq; set `MARS_MODEL_PROVIDER`, `MARS_MODEL_BASE_URL`, and `MARS_MODEL_NAME` for the selected compatible host. Never add provider keys to a `NEXT_PUBLIC_*` variable or commit them to Git.
 5. Add the same strong, private `MARS_API_TOKEN` to both the API service and the frontend service's server-side environment.
 6. Set `MARS_API_URL` on the frontend service to the direct URL of the FastAPI service, not the public frontend URL.
 7. Deploy, then check `/api/health` on the public deployment URL and send a test message through the dashboard.
 
-The health endpoint confirms that the API service starts. It does not verify that hosted model credentials or quota work. The model provider is created lazily when the first chat request arrives; without a configured provider key, chat returns a clear configuration error.
+The health endpoint confirms that the API service starts. It does not verify that hosted model credentials, provider selection, or quota work. The model provider is created lazily when the first chat request arrives; without valid provider credentials, chat will fail.
 
 The dashboard's server route proxies chat requests to the FastAPI service and keeps the bearer token out of browser code. Configure `MARS_API_URL` to the direct backend service URL and `MARS_API_TOKEN` as server-side environment variables for the frontend service. The backend must have the same token configured. Do not point `MARS_API_URL` at the public frontend URL, which can create a proxy loop. The Vercel rewrite routes public `/api/chat` through the frontend proxy and other `/api/*` endpoints, including `/api/health`, to FastAPI. The proxy uses the versioned `/v1/chat` route on the backend service.
 
