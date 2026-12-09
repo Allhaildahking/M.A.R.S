@@ -10,6 +10,8 @@ type ChatHistoryMessage = {
 
 const SESSION_COOKIE = "mars_session";
 const SESSION_MAX_AGE = 60 * 60 * 24 * 30;
+const MAX_REQUEST_BODY_BYTES = 512_000;
+const MAX_HISTORY_CHARS = 72_000;
 
 function signSession(sessionId: string, secret: string): string {
   const expiresAt = Math.floor(Date.now() / 1000) + SESSION_MAX_AGE;
@@ -51,6 +53,29 @@ function isChatHistory(value: unknown): value is ChatHistoryMessage[] {
   );
 }
 
+function boundHistory(history: ChatHistoryMessage[]): ChatHistoryMessage[] {
+  const correctionPattern = /\\b(?:no|actually|i meant|i said|i prefer|i want|keep it|please use|not (?:the|that|this|what)|that's wrong|you misunderstood|don't|do not|stop|instead|correction)\\b/i;
+  const correctionIndexes = history
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => item.role === "user" && correctionPattern.test(item.content))
+    .slice(-6)
+    .map(({ index }) => index);
+  const priority = new Set(correctionIndexes);
+  const selected = new Set<number>(correctionIndexes);
+  for (let index = Math.max(0, history.length - 72); index < history.length; index += 1) {
+    selected.add(index);
+  }
+  const indexes = [...selected].sort((a, b) => a - b);
+  let totalChars = indexes.reduce((sum, index) => sum + history[index].content.length, 0);
+  while (totalChars > MAX_HISTORY_CHARS && indexes.length) {
+    let removeAt = indexes.findIndex((index) => !priority.has(index));
+    if (removeAt < 0) removeAt = 0;
+    const [removedIndex] = indexes.splice(removeAt, 1);
+    totalChars -= history[removedIndex].content.length;
+  }
+  return indexes.map((index) => history[index]);
+}
+
 function withSessionCookie(response: NextResponse, token: string, isNew: boolean): NextResponse {
   if (!isNew) return response;
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
@@ -76,7 +101,7 @@ export async function POST(request: NextRequest) {
   }
 
   const contentLength = Number(request.headers.get("content-length") || "0");
-  if (contentLength > 32_768) {
+  if (contentLength > MAX_REQUEST_BODY_BYTES) {
     return NextResponse.json({ error: "Request body is too large." }, { status: 413 });
   }
 
@@ -92,7 +117,7 @@ export async function POST(request: NextRequest) {
       const { done, value } = await reader.read();
       if (done) break;
       bodyBytes += value.byteLength;
-      if (bodyBytes > 32_768) {
+      if (bodyBytes > MAX_REQUEST_BODY_BYTES) {
         await reader.cancel();
         return NextResponse.json({ error: "Request body is too large." }, { status: 413 });
       }
@@ -132,6 +157,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const boundedHistory = boundHistory(history);
   const apiUrl = process.env.MARS_BACKEND_INTERNAL_URL || process.env.MARS_API_URL;
   const apiToken = process.env.MARS_API_TOKEN;
   const sessionSecret = process.env.MARS_SESSION_SECRET;
@@ -168,7 +194,7 @@ export async function POST(request: NextRequest) {
         mode,
         conversation_id:
           typeof body.conversation_id === "string" ? body.conversation_id : null,
-        history,
+        history: boundedHistory,
       }),
       cache: "no-store",
       signal: AbortSignal.timeout(60_000),
