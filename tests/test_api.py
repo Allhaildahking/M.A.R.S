@@ -85,7 +85,7 @@ def test_chat_rejects_blank_message() -> None:
     response = make_client().post(
         "/v1/chat",
         json={"message": "   "},
-        headers={"Authorization": "Bearer test-token"},
+        headers=auth_headers(),
     )
 
     assert response.status_code == 422
@@ -113,7 +113,7 @@ def test_chat_restores_browser_history_after_backend_session_loss() -> None:
                 {"role": "assistant", "content": "The dark layout is the selected direction."},
             ],
         },
-        headers={"Authorization": "Bearer test-token"},
+        headers=auth_headers(),
     )
 
     assert response.status_code == 200
@@ -139,7 +139,7 @@ def test_chat_does_not_overwrite_live_backend_history_with_browser_history() -> 
             "conversation_id": "live-session",
             "history": [{"role": "user", "content": "Untrusted stale browser context."}],
         },
-        headers={"Authorization": "Bearer test-token"},
+        headers=auth_headers(),
     )
 
     assert response.status_code == 200
@@ -156,7 +156,7 @@ def test_chat_rejects_oversized_restored_history() -> None:
             "conversation_id": "oversized-history",
             "history": [{"role": "user", "content": "x"}] * 81,
         },
-        headers={"Authorization": "Bearer test-token"},
+        headers=auth_headers(),
     )
 
     assert response.status_code == 422
