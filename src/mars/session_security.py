@@ -94,7 +94,10 @@ class ChatRateLimiter:
                 ]
                 for key in stale:
                     self._events.pop(key, None)
-                if len(self._events) + sum(key not in self._events for key in keys) > self.max_tracked_keys:
+                projected_size = len(self._events) + sum(
+                    key not in self._events for key in keys
+                )
+                if projected_size > self.max_tracked_keys:
                     return False, 60
 
             for key in keys:
