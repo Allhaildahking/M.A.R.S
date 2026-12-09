@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import importlib
 import time
 
 from fastapi.testclient import TestClient
@@ -7,7 +8,7 @@ from fastapi.testclient import TestClient
 from mars.api import _build_tool_registry, create_app
 from mars.core import Mars
 from mars.providers import EchoProvider
-from mars.session_security import ChatRateLimiter, scoped_conversation_id
+session_security = importlib.import_module("mars.session_security")
 
 
 SESSION_SECRET = "test-session-secret-that-is-at-least-32-bytes"
@@ -117,7 +118,7 @@ def test_chat_restores_browser_history_after_backend_session_loss() -> None:
     )
 
     assert response.status_code == 200
-    restored_scope = scoped_conversation_id(SESSION_SECRET, "a" * 64, "restored-session")
+    restored_scope = session_security.scoped_conversation_id(SESSION_SECRET, "a" * 64, "restored-session")
     stored = engine.conversations.get(restored_scope).messages
     assert stored[0].content == "We chose the dark layout."
     assert stored[1].content == "The dark layout is the selected direction."
@@ -239,7 +240,7 @@ def test_chat_rate_limit_returns_retry_after() -> None:
 
 
 def test_rate_limiter_does_not_allocate_keys_for_rejected_requests() -> None:
-    limiter = ChatRateLimiter(
+    limiter = session_security.ChatRateLimiter(
         session_per_minute=10,
         session_per_day=100,
         ip_per_minute=3,
