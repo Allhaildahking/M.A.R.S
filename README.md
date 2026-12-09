@@ -22,7 +22,7 @@ Core principles:
 ## Implemented capabilities
 
 - Structured model-driven tool loop with permission enforcement
-- Long-term memory and bounded short-term conversation sessions (500-session cap, 2-hour idle expiry, least-recently-used eviction, 120-message transcript cap)
+- Bounded short-term conversation sessions (500-session cap, 2-hour idle expiry, least-recently-used eviction, 120-message transcript cap); memory components exist but are not wired into the default API runtime
 - Conversation-aware context compaction that preserves recent turns, older topic references, and explicit user corrections (pinned across transcript eviction)
 - Browser transcript restoration after backend session loss, with server-side conversation state taking precedence when available
 - Shared web/voice reasoning and continuity policy, with bounded voice transcript retention
@@ -36,7 +36,23 @@ Core principles:
 - Validated task-plan drafting with dependency and cycle checks
 - Default API capability registry exposes research and task-planning tools to both web and voice
   interfaces under the same read-only permission boundary
-- Persistent task-plan lifecycle with dependency readiness, explicit approval gates, and step status tracking; lifecycle updates never execute external actions
+- Standalone SQLite task-plan storage supports dependency readiness, explicit approval gates, and step status tracking; these lifecycle operations are not yet exposed by the default API tool registry
+
+## Runtime wiring status
+
+The default FastAPI runtime currently connects the Gemini provider, bounded conversation
+state, read-only web research, and task-plan drafting. Conversation state is in memory unless
+`MARS_CONVERSATION_DB_PATH` points to a persistent SQLite file.
+
+The following repository components are not yet connected to the default chat runtime:
+
+- `MemoryManager` and the SQLite memory store; durable personal memory is not active by default.
+- `TaskPlanStore` lifecycle operations; the registered task tool drafts plans but does not expose
+  list, approve, start, or complete operations through chat.
+- Supabase Auth and the provisioned Postgres schema; there is no account-based identity,
+  cross-device conversation sync, or Supabase-backed persistence yet.
+- Multi-provider model selection; the deployed API currently constructs the Gemini provider.
+  The Gemini fallback is a model fallback within that provider, not a second provider.
 
 ## Chat workspace and conversation continuity
 
