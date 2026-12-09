@@ -1,8 +1,12 @@
+import socket
+
 from mars.tools import ToolPermission, ToolRegistry, ToolResult
 from mars.tools.research import (
     WebFetchTool,
     WebResearchTool,
     WebSearchTool,
+    _PinnedHTTPConnection,
+    _PinnedHTTPSConnection,
     _ReadableHTML,
     _validate_public_url,
     register_web_research_tools,
@@ -217,3 +221,80 @@ def test_combined_research_respects_read_permission() -> None:
     result = registry.execute("web_research", {"query": "permission test"})
     assert not result.success
     assert "Permission denied" in (result.error or "")
+
+
+def test_http_fetch_connection_uses_the_resolved_public_ip(monkeypatch) -> None:
+    resolved = ("93.184.216.34", 80)
+    connected: list[tuple[str, int]] = []
+
+    def fake_getaddrinfo(host: str, port: int, **kwargs):
+        assert host == "example.com"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (resolved[0], port))]
+
+    class FakeSocket:
+        pass
+
+    def fake_create_connection(address, timeout, source_address):
+        connected.append(address)
+        return FakeSocket()
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(socket, "create_connection", fake_create_connection)
+
+    connection = _PinnedHTTPConnection("example.com", timeout=1)
+    connection.connect()
+
+    assert connected == [resolved]
+
+
+def test_connection_time_dns_resolution_rejects_private_addresses(monkeypatch) -> None:
+    def mixed_getaddrinfo(host: str, port: int, **kwargs):
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port)),
+        ]
+
+    monkeypatch.setattr(socket, "getaddrinfo", mixed_getaddrinfo)
+
+    try:
+        _PinnedHTTPConnection("example.com", timeout=1)
+    except ValueError as error:
+        assert "Private or non-public" in str(error)
+    else:
+        raise AssertionError("Expected a mixed public/private DNS response to be rejected")
+
+
+
+def test_https_connection_pins_ip_and_preserves_original_tls_hostname(monkeypatch) -> None:
+    resolved = ("93.184.216.34", 443)
+    connected: list[tuple[str, int]] = []
+    server_names: list[str] = []
+
+    def fake_getaddrinfo(host: str, port: int, **kwargs):
+        assert host == "example.com"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (resolved[0], port))]
+
+    class FakeSocket:
+        pass
+
+    class FakeTLSContext:
+        def wrap_socket(self, raw_socket, *, server_hostname: str):
+            server_names.append(server_hostname)
+            return raw_socket
+
+    def fake_create_connection(address, timeout, source_address):
+        connected.append(address)
+        return FakeSocket()
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(socket, "create_connection", fake_create_connection)
+
+    connection = _PinnedHTTPSConnection(
+        "example.com",
+        timeout=1,
+        context=FakeTLSContext(),
+    )
+    connection.connect()
+
+    assert connected == [resolved]
+    assert server_names == ["example.com"]
