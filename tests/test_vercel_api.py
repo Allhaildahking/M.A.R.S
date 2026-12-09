@@ -2,11 +2,9 @@ import hashlib
 import hmac
 import time
 
-from fastapi.testclient import TestClient
-
 from api import index as vercel_api
-from mars.api import app as canonical_app
-from mars.api import create_app
+from fastapi.testclient import TestClient
+from mars.api import app as canonical_app, create_app
 from mars.core import Mars, Message
 
 
