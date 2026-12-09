@@ -6,8 +6,8 @@ import hashlib
 import hmac
 import time
 from collections import defaultdict, deque
+from collections.abc import Callable
 from threading import Lock
-from typing import Callable
 
 
 def verify_session_token(token: str, secret: str) -> str | None:
