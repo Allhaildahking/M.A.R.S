@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 import mars.api as api_module
 from mars.api import _build_mars, _build_tool_registry, create_app
+from mars.config import Settings
 from mars.core import Mars
 from mars.providers import EchoProvider, OpenAICompatibleProvider
 
@@ -149,3 +150,29 @@ def test_default_backend_uses_hosted_provider_without_gemini_key(monkeypatch) ->
     engine = _build_mars()
 
     assert isinstance(engine.provider, OpenAICompatibleProvider)
+
+
+def test_provider_specific_key_matches_selected_host(monkeypatch) -> None:
+    monkeypatch.delenv("MARS_MODEL_API_KEY", raising=False)
+    monkeypatch.setenv("GROQ_API_KEY", "groq-secret")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-secret")
+    monkeypatch.setenv("CEREBRAS_API_KEY", "cerebras-secret")
+    monkeypatch.setenv("TOGETHER_API_KEY", "together-secret")
+
+    for provider, expected_key in (
+        ("groq", "groq-secret"),
+        ("openrouter", "openrouter-secret"),
+        ("cerebras", "cerebras-secret"),
+        ("together", "together-secret"),
+    ):
+        monkeypatch.setenv("MARS_MODEL_PROVIDER", provider)
+        assert Settings().model_api_key == expected_key
+
+
+def test_explicit_model_api_key_overrides_provider_specific_key(monkeypatch) -> None:
+    monkeypatch.setenv("MARS_MODEL_PROVIDER", "openrouter")
+    monkeypatch.setenv("MARS_MODEL_API_KEY", "explicit-key")
+    monkeypatch.setenv("GROQ_API_KEY", "groq-secret")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-secret")
+
+    assert Settings().model_api_key == "explicit-key"
