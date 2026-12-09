@@ -3,14 +3,16 @@ import hmac
 import importlib
 import time
 
-from fastapi.testclient import TestClient
-
-from mars.api import app as canonical_app
-from mars.api import create_app
-from mars.core import Mars, Message
-
-
+fastapi_testclient = importlib.import_module("fastapi.testclient")
+mars_api = importlib.import_module("mars.api")
+mars_core = importlib.import_module("mars.core")
 vercel_api = importlib.import_module("api.index")
+
+TestClient = fastapi_testclient.TestClient
+canonical_app = mars_api.app
+create_app = mars_api.create_app
+Mars = mars_core.Mars
+Message = mars_core.Message
 
 SESSION_SECRET = "test-session-secret-" + ("s" * 32)
 
