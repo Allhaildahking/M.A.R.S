@@ -316,7 +316,7 @@ a separate deployment check.
 - Telegram/web interfaces
 - Scheduled workflows
 
-License will be chosen before the first public release.
+Licensing must be confirmed before release: the default branch currently contains an MIT `LICENSE`, while this deployment branch does not contain a matching licence file. Do not assume the terms are consistent across branches.
 
 ## Deploy the web dashboard and API on Vercel
 
