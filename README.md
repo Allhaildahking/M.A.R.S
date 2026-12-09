@@ -143,7 +143,7 @@ pytest
 pytest --cov=mars --cov-report=term-missing
 ```
 
-CI enforces a minimum of 80% total line coverage. The current measured baseline is 84% across 57 tests, so the threshold is below the observed baseline while still catching meaningful regressions. If the test suite changes substantially, review the threshold rather than lowering it automatically.
+CI enforces a minimum of 80% total line coverage. The measured coverage and test count change as the suite evolves; use the latest successful GitHub Actions run as the source of truth. Do not lower the 80% gate merely to make a failing change pass.
 
 ### Run the dashboard locally
 
@@ -332,7 +332,7 @@ The repository includes a multi-service Vercel configuration:
 1. Import this repository into Vercel.
 2. In **Project Settings → Build and Deployment**, select **Services** as the framework.
 3. Keep the repository root as the project root so Vercel can read the root `vercel.json` and `requirements.txt`.
-4. Add `GEMINI_API_KEY` as a server-side environment variable on the API service if you want Gemini responses. Never add it to a `NEXT_PUBLIC_*` variable or commit it to Git.
+4. Add `GEMINI_API_KEY` as a server-side environment variable on the API service; it is required for live chat responses. Never add it to a `NEXT_PUBLIC_*` variable or commit it to Git.
 5. Add the same strong, private `MARS_API_TOKEN` to both the API service and the frontend service's server-side environment.
 6. Set `MARS_API_URL` on the frontend service to the direct URL of the FastAPI service, not the public frontend URL.
 7. Deploy, then check `/api/health` on the public deployment URL and send a test message through the dashboard.
