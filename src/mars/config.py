@@ -6,7 +6,7 @@ Provenance marker: MARS-DG-2026
 """
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 def _model_api_key(provider: str) -> str | None:
@@ -36,8 +36,14 @@ class Settings:
     conversation_db_path: str | None = os.getenv("MARS_CONVERSATION_DB_PATH")
     # Hosted OpenAI-compatible inference. Groq is the default; change the base URL
     # and model to use OpenRouter, Cerebras, Together, Fireworks, or another compatible host.
-    model_provider: str = os.getenv("MARS_MODEL_PROVIDER", "groq").strip().lower()
-    model_api_key: str | None = _model_api_key(model_provider)
+    model_provider: str = field(
+        default_factory=lambda: os.getenv("MARS_MODEL_PROVIDER", "groq").strip().lower()
+    )
+    model_api_key: str | None = field(
+        default_factory=lambda: _model_api_key(
+            os.getenv("MARS_MODEL_PROVIDER", "groq").strip().lower()
+        )
+    )
     model_base_url: str = os.getenv(
         "MARS_MODEL_BASE_URL",
         "https://api.groq.com/openai/v1",
