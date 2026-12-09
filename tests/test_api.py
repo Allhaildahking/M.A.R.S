@@ -85,7 +85,7 @@ def test_chat_rejects_blank_message() -> None:
     response = make_client().post(
         "/v1/chat",
         json={"message": "   "},
-        headers={"Authorization": "Bearer test-token"},
+        headers=auth_headers(),
     )
 
     assert response.status_code == 422
@@ -115,7 +115,7 @@ def test_chat_restores_browser_history_after_backend_session_loss() -> None:
     )
 
     assert response.status_code == 200
-    stored = engine.conversations.get("restored-session").messages
+    stored = engine.conversations.get(scoped_conversation_id(SESSION_SECRET, "a" * 64, "restored-session")).messages
     assert stored[0].content == "We chose the dark layout."
     assert stored[1].content == "The dark layout is the selected direction."
     assert stored[2].content == "What was the earlier decision?"
@@ -137,7 +137,7 @@ def test_chat_does_not_overwrite_live_backend_history_with_browser_history() -> 
     )
 
     assert response.status_code == 200
-    stored = engine.conversations.get("live-session").messages
+    stored = engine.conversations.get(scoped_conversation_id(SESSION_SECRET, "a" * 64, "live-session")).messages
     assert stored[0].content == "Trusted server-side context."
     assert all("Untrusted stale" not in item.content for item in stored)
 
