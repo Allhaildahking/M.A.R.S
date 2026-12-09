@@ -20,6 +20,7 @@ class Settings:
     conversation_db_path: str | None = os.getenv("MARS_CONVERSATION_DB_PATH")
     gemini_api_key: str | None = os.getenv("GEMINI_API_KEY")
     api_token: str | None = os.getenv("MARS_API_TOKEN")
+    session_secret: str | None = os.getenv("MARS_SESSION_SECRET")
     gemini_model: str = os.getenv("MARS_GEMINI_MODEL", "gemini-3.8-flash")
     gemini_fallback_model: str | None = os.getenv(
         "MARS_GEMINI_FALLBACK_MODEL",
