@@ -111,7 +111,7 @@ def test_chat_restores_browser_history_after_backend_session_loss() -> None:
                 {"role": "assistant", "content": "The dark layout is the selected direction."},
             ],
         },
-        headers={"Authorization": "Bearer test-token"},
+        headers=auth_headers(),
     )
 
     assert response.status_code == 200
@@ -123,8 +123,11 @@ def test_chat_restores_browser_history_after_backend_session_loss() -> None:
 
 def test_chat_does_not_overwrite_live_backend_history_with_browser_history() -> None:
     engine = Mars(provider=EchoProvider())
-    engine.respond("Trusted server-side context.", conversation_id="live-session")
-    client = TestClient(create_app(mars=engine, api_token="test-token"))
+    live_scope = scoped_conversation_id(SESSION_SECRET, "a" * 64, "live-session")
+    engine.respond("Trusted server-side context.", conversation_id=live_scope)
+    client = TestClient(
+        create_app(mars=engine, api_token="test-token", session_secret=SESSION_SECRET)
+    )
 
     response = client.post(
         "/v1/chat",
