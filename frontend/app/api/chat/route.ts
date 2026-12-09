@@ -1,3 +1,4 @@
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -6,6 +7,24 @@ type ChatHistoryMessage = {
   role: "user" | "assistant";
   content: string;
 };
+
+const SESSION_COOKIE = "mars_session";
+const SESSION_MAX_AGE = 60 * 60 * 24 * 30;
+
+function signSession(sessionId: string, secret: string): string {
+  const signature = createHmac("sha256", secret).update(sessionId).digest("hex");
+  return `${sessionId}.${signature}`;
+}
+
+function isValidSession(value: string | undefined, secret: string): value is string {
+  if (!value || value.length > 160) return false;
+  const [sessionId, signature, extra] = value.split(".");
+  if (extra !== undefined || !/^[a-f0-9]{64}$/.test(sessionId || "") ||
+      !/^[a-f0-9]{64}$/.test(signature || "")) return false;
+  const expected = createHmac("sha256", secret).update(sessionId).digest();
+  const supplied = Buffer.from(signature, "hex");
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+}
 
 function isChatHistory(value: unknown): value is ChatHistoryMessage[] {
   return (
@@ -24,9 +43,36 @@ function isChatHistory(value: unknown): value is ChatHistoryMessage[] {
   );
 }
 
-export async function POST(request: NextRequest) {
-  let payload: unknown;
+function withSessionCookie(response: NextResponse, token: string, isNew: boolean): NextResponse {
+  if (!isNew) return response;
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  response.headers.append(
+    "Set-Cookie",
+    `${SESSION_COOKIE}=${token}; Path=/; Max-Age=${SESSION_MAX_AGE}; HttpOnly; SameSite=Strict${secure}`,
+  );
+  return response;
+}
 
+export async function POST(request: NextRequest) {
+  const host = request.headers.get("host");
+  const origin = request.headers.get("origin");
+  if (!host || !origin) {
+    return NextResponse.json({ error: "A same-origin request is required." }, { status: 403 });
+  }
+  try {
+    if (new URL(origin).host !== host) {
+      return NextResponse.json({ error: "Cross-origin requests are not allowed." }, { status: 403 });
+    }
+  } catch {
+    return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+  }
+
+  const contentLength = Number(request.headers.get("content-length") || "0");
+  if (contentLength > 32_768) {
+    return NextResponse.json({ error: "Request body is too large." }, { status: 413 });
+  }
+
+  let payload: unknown;
   try {
     payload = await request.json();
   } catch {
@@ -64,15 +110,24 @@ export async function POST(request: NextRequest) {
 
   const apiUrl = process.env.MARS_BACKEND_INTERNAL_URL || process.env.MARS_API_URL;
   const apiToken = process.env.MARS_API_TOKEN;
-
-  if (!apiUrl || !apiToken) {
+  const sessionSecret = process.env.MARS_SESSION_SECRET;
+  if (!apiUrl || !apiToken || !sessionSecret || sessionSecret.length < 32) {
     return NextResponse.json(
-      { error: "MARS API is not configured for this deployment." },
+      { error: "MARS API or session security is not configured for this deployment." },
       { status: 503 },
     );
   }
 
+  const existingToken = request.cookies.get(SESSION_COOKIE)?.value;
+  const isNewSession = !isValidSession(existingToken, sessionSecret);
+  const sessionToken = isNewSession
+    ? signSession(randomBytes(32).toString("hex"), sessionSecret)
+    : existingToken;
+
   const mode = body.mode === "dev" ? "dev" : "standard";
+  const forwardedFor = request.headers.get("x-real-ip") ||
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    "unknown";
   let upstream: Response;
   try {
     upstream = await fetch(new URL("/v1/chat", apiUrl), {
@@ -80,6 +135,8 @@ export async function POST(request: NextRequest) {
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiToken}`,
+        "X-MARS-Session": sessionToken,
+        "X-MARS-Client-IP": forwardedFor.slice(0, 128),
       },
       body: JSON.stringify({
         message,
@@ -89,11 +146,13 @@ export async function POST(request: NextRequest) {
         history,
       }),
       cache: "no-store",
+      signal: AbortSignal.timeout(60_000),
     });
   } catch {
-    return NextResponse.json(
-      { error: "MARS backend could not be reached." },
-      { status: 502 },
+    return withSessionCookie(
+      NextResponse.json({ error: "MARS backend could not be reached." }, { status: 502 }),
+      sessionToken,
+      isNewSession,
     );
   }
 
@@ -103,21 +162,37 @@ export async function POST(request: NextRequest) {
       typeof responseBody?.detail === "string"
         ? responseBody.detail
         : "MARS could not complete the request.";
-    return NextResponse.json({ error: detail }, { status: upstream.status });
+    return withSessionCookie(
+      NextResponse.json({ error: detail }, { status: upstream.status, headers: {
+        ...(upstream.headers.get("retry-after")
+          ? { "Retry-After": upstream.headers.get("retry-after")! }
+          : {}),
+      } }),
+      sessionToken,
+      isNewSession,
+    );
   }
 
   const answer =
     typeof responseBody?.answer === "string" ? responseBody.answer : responseBody?.response;
   if (typeof answer !== "string") {
-    return NextResponse.json(
-      { error: "MARS backend returned an unexpected response." },
-      { status: 502 },
+    return withSessionCookie(
+      NextResponse.json(
+        { error: "MARS backend returned an unexpected response." },
+        { status: 502 },
+      ),
+      sessionToken,
+      isNewSession,
     );
   }
 
-  return NextResponse.json({
-    answer,
-    conversation_id: responseBody.conversation_id ?? null,
-    provider: responseBody.provider ?? "unknown",
-  });
+  return withSessionCookie(
+    NextResponse.json({
+      answer,
+      conversation_id: responseBody.conversation_id ?? null,
+      provider: responseBody.provider ?? "unknown",
+    }),
+    sessionToken,
+    isNewSession,
+  );
 }
