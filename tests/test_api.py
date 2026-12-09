@@ -326,3 +326,23 @@ def test_rate_limiter_fails_closed_when_its_key_budget_is_full() -> None:
     assert not allowed
     assert retry_after == 60
     assert len(limiter._events) == key_count
+
+
+
+def test_rate_limiter_reports_longest_active_cooldown() -> None:
+    now = [1000.0]
+    limiter = ChatRateLimiter(
+        session_per_minute=1,
+        session_per_day=2,
+        ip_per_minute=10,
+        ip_per_day=1,
+        clock=lambda: now[0],
+    )
+    allowed, _ = limiter.check("session-id", "192.0.2.40")
+    assert allowed
+
+    now[0] += 10
+    allowed, retry_after = limiter.check("session-id", "192.0.2.40")
+
+    assert not allowed
+    assert retry_after == 86400 - 10
