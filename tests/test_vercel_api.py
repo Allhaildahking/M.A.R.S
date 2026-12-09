@@ -1,8 +1,31 @@
+import hashlib
+import hmac
+import time
+
 from fastapi.testclient import TestClient
 
 from api import index as vercel_api
 from mars.api import create_app
 from mars.core import Mars, Message
+
+
+SESSION_SECRET = "test-session-secret-that-is-at-least-32-bytes"
+
+
+def session_headers() -> dict[str, str]:
+    session_id = "c" * 64
+    expiry = str(int(time.time()) + 30 * 86400)
+    signed_value = f"{session_id}.{expiry}"
+    signature = hmac.new(
+        SESSION_SECRET.encode(),
+        signed_value.encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    return {
+        "Authorization": "Bearer test-token",
+        "X-MARS-Session": f"{signed_value}.{signature}",
+        "X-MARS-Client-IP": "192.0.2.11",
+    }
 
 
 class HistoryCaptureProvider:
@@ -16,7 +39,11 @@ class HistoryCaptureProvider:
 
 def test_vercel_chat_passes_client_history_to_the_model(monkeypatch) -> None:
     provider = HistoryCaptureProvider()
-    app = create_app(mars=Mars(provider=provider), api_token="test-token")
+    app = create_app(
+        mars=Mars(provider=provider),
+        api_token="test-token",
+        session_secret=SESSION_SECRET,
+    )
     monkeypatch.setattr(vercel_api, "app", app)
 
     response = TestClient(vercel_api.app).post(
@@ -29,7 +56,7 @@ def test_vercel_chat_passes_client_history_to_the_model(monkeypatch) -> None:
                 {"role": "assistant", "content": "Hello, Destiny."},
             ],
         },
-        headers={"Authorization": "Bearer test-token"},
+        headers=session_headers(),
     )
 
     assert response.status_code == 200
@@ -45,7 +72,11 @@ def test_vercel_chat_passes_client_history_to_the_model(monkeypatch) -> None:
 
 
 def test_vercel_chat_rejects_oversized_history(monkeypatch) -> None:
-    app = create_app(mars=Mars(provider=HistoryCaptureProvider()), api_token="test-token")
+    app = create_app(
+        mars=Mars(provider=HistoryCaptureProvider()),
+        api_token="test-token",
+        session_secret=SESSION_SECRET,
+    )
     monkeypatch.setattr(vercel_api, "app", app)
     response = TestClient(vercel_api.app).post(
         "/v1/chat",
