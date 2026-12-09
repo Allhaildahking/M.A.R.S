@@ -81,8 +81,24 @@ export async function POST(request: NextRequest) {
   }
 
   let payload: unknown;
+  const reader = request.body?.getReader();
+  if (!reader) {
+    return NextResponse.json({ error: "Request body is required." }, { status: 400 });
+  }
+  const chunks: Uint8Array[] = [];
+  let bodyBytes = 0;
   try {
-    payload = await request.json();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bodyBytes += value.byteLength;
+      if (bodyBytes > 32_768) {
+        await reader.cancel();
+        return NextResponse.json({ error: "Request body is too large." }, { status: 413 });
+      }
+      chunks.push(value);
+    }
+    payload = JSON.parse(new TextDecoder().decode(Buffer.concat(chunks)));
   } catch {
     return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
   }
