@@ -57,8 +57,8 @@ class _ReadableHTML(HTMLParser):
             self.text_parts.append(value)
 
 
-def _resolve_public_address(hostname: str, port: int) -> str:
-    """Resolve a hostname and return a public IP that the socket will connect to."""
+def _resolve_public_addresses(hostname: str, port: int) -> tuple[str, ...]:
+    """Resolve every address and reject the hostname if any answer is non-public."""
     normalized = hostname.strip("[]").rstrip(".").lower()
     if normalized == "localhost" or normalized.endswith((".localhost", ".local")):
         raise ValueError("Local network addresses cannot be fetched.")
@@ -76,7 +76,25 @@ def _resolve_public_address(hostname: str, port: int) -> str:
 
     if not addresses or any(not address.is_global for address in addresses):
         raise ValueError("Private or non-public network addresses cannot be fetched.")
-    return str(addresses[0])
+    return tuple(dict.fromkeys(str(address) for address in addresses))
+
+
+def _connect_pinned_socket(
+    addresses: tuple[str, ...],
+    port: int,
+    timeout: float | None,
+    source_address: tuple[str, int] | None,
+) -> socket.socket:
+    """Try each validated numeric address without performing another DNS lookup."""
+    last_error: OSError | None = None
+    for address in addresses:
+        try:
+            return socket.create_connection((address, port), timeout, source_address)
+        except OSError as error:
+            last_error = error
+    if last_error is not None:
+        raise last_error
+    raise OSError("No validated public addresses are available.")
 
 
 def _validate_public_url(url: str) -> urllib.parse.SplitResult:
@@ -88,7 +106,7 @@ def _validate_public_url(url: str) -> urllib.parse.SplitResult:
         raise ValueError("The URL must have a hostname and cannot contain credentials.")
     if parsed.port not in {None, 80, 443}:
         raise ValueError("Only standard HTTP and HTTPS ports are allowed.")
-    _resolve_public_address(
+    _resolve_public_addresses(
         parsed.hostname,
         parsed.port or (443 if parsed.scheme == "https" else 80),
     )
@@ -100,11 +118,12 @@ class _PinnedHTTPConnection(http.client.HTTPConnection):
 
     def __init__(self, host: str, **kwargs: Any) -> None:
         super().__init__(host, **kwargs)
-        self._pinned_ip = _resolve_public_address(self.host, self.port or 80)
+        self._pinned_ips = _resolve_public_addresses(self.host, self.port or 80)
 
     def connect(self) -> None:
-        self.sock = socket.create_connection(
-            (self._pinned_ip, self.port or 80),
+        self.sock = _connect_pinned_socket(
+            self._pinned_ips,
+            self.port or 80,
             self.timeout,
             self.source_address,
         )
@@ -115,15 +134,27 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
 
     def __init__(self, host: str, **kwargs: Any) -> None:
         super().__init__(host, **kwargs)
-        self._pinned_ip = _resolve_public_address(self.host, self.port or 443)
+        self._pinned_ips = _resolve_public_addresses(self.host, self.port or 443)
 
     def connect(self) -> None:
-        raw_socket = socket.create_connection(
-            (self._pinned_ip, self.port or 443),
-            self.timeout,
-            self.source_address,
-        )
-        self.sock = self._context.wrap_socket(raw_socket, server_hostname=self.host)
+        last_error: OSError | None = None
+        for address in self._pinned_ips:
+            raw_socket = None
+            try:
+                raw_socket = socket.create_connection(
+                    (address, self.port or 443),
+                    self.timeout,
+                    self.source_address,
+                )
+                self.sock = self._context.wrap_socket(raw_socket, server_hostname=self.host)
+                return
+            except OSError as error:
+                last_error = error
+                if raw_socket is not None:
+                    raw_socket.close()
+        if last_error is not None:
+            raise last_error
+        raise OSError("No validated public addresses are available.")
 
 
 class _PinnedHTTPHandler(urllib.request.HTTPHandler):
