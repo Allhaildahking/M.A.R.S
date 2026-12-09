@@ -54,7 +54,7 @@ function isChatHistory(value: unknown): value is ChatHistoryMessage[] {
 }
 
 function boundHistory(history: ChatHistoryMessage[]): ChatHistoryMessage[] {
-  const correctionPattern = /\\b(?:no|actually|i meant|i said|i prefer|i want|keep it|please use|not (?:the|that|this|what)|that's wrong|you misunderstood|don't|do not|stop|instead|correction)\\b/i;
+  const correctionPattern = /\b(?:no|actually|i meant|i said|i prefer|i want|keep it|please use|not (?:the|that|this|what)|that's wrong|you misunderstood|don't|do not|stop|instead|correction)\b/i;
   const correctionIndexes = history
     .map((item, index) => ({ item, index }))
     .filter(({ item }) => item.role === "user" && correctionPattern.test(item.content))
