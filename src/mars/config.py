@@ -9,6 +9,22 @@ import os
 from dataclasses import dataclass
 
 
+def _model_api_key(provider: str) -> str | None:
+    """Prefer an explicit key, otherwise use only the selected provider's key."""
+    explicit_key = os.getenv("MARS_MODEL_API_KEY")
+    if explicit_key:
+        return explicit_key
+
+    provider_key_names = {
+        "groq": "GROQ_API_KEY",
+        "openrouter": "OPENROUTER_API_KEY",
+        "cerebras": "CEREBRAS_API_KEY",
+        "together": "TOGETHER_API_KEY",
+    }
+    key_name = provider_key_names.get(provider)
+    return os.getenv(key_name) if key_name else None
+
+
 @dataclass(frozen=True)
 class Settings:
     environment: str = os.getenv("MARS_ENV", "development")
@@ -21,13 +37,7 @@ class Settings:
     # Hosted OpenAI-compatible inference. Groq is the default; change the base URL
     # and model to use OpenRouter, Cerebras, Together, Fireworks, or another compatible host.
     model_provider: str = os.getenv("MARS_MODEL_PROVIDER", "groq").strip().lower()
-    model_api_key: str | None = (
-        os.getenv("MARS_MODEL_API_KEY")
-        or os.getenv("GROQ_API_KEY")
-        or os.getenv("OPENROUTER_API_KEY")
-        or os.getenv("CEREBRAS_API_KEY")
-        or os.getenv("TOGETHER_API_KEY")
-    )
+    model_api_key: str | None = _model_api_key(model_provider)
     model_base_url: str = os.getenv(
         "MARS_MODEL_BASE_URL",
         "https://api.groq.com/openai/v1",
