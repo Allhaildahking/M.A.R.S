@@ -176,9 +176,9 @@ export async function POST(request: NextRequest) {
     : signSession(randomBytes(32).toString("hex"), sessionSecret);
 
   const mode = body.mode === "dev" ? "dev" : "standard";
-  const forwardedFor = request.headers.get("x-real-ip") ||
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    "unknown";
+  // Vercel overwrites this header at the edge; never trust a client-supplied
+  // X-Real-IP or leftmost X-Forwarded-For value for abuse-control keys.
+  const clientIp = request.headers.get("x-vercel-forwarded-for")?.trim() || "unknown";
   let upstream: Response;
   try {
     upstream = await fetch(new URL("/v1/chat", apiUrl), {
@@ -187,7 +187,7 @@ export async function POST(request: NextRequest) {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiToken}`,
         "X-MARS-Session": sessionToken,
-        "X-MARS-Client-IP": forwardedFor.slice(0, 128),
+        "X-MARS-Client-IP": clientIp.slice(0, 128),
       },
       body: JSON.stringify({
         message,
