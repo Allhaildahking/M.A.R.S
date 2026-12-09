@@ -7,6 +7,7 @@ Provenance marker: MARS-DG-2026
 
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import logging
 import socket
@@ -56,6 +57,28 @@ class _ReadableHTML(HTMLParser):
             self.text_parts.append(value)
 
 
+def _resolve_public_address(hostname: str, port: int) -> str:
+    """Resolve a hostname and return a public IP that the socket will connect to."""
+    normalized = hostname.strip("[]").rstrip(".").lower()
+    if normalized == "localhost" or normalized.endswith((".localhost", ".local")):
+        raise ValueError("Local network addresses cannot be fetched.")
+
+    try:
+        addresses = [ipaddress.ip_address(normalized)]
+    except ValueError:
+        try:
+            addresses = [
+                ipaddress.ip_address(item[4][0])
+                for item in socket.getaddrinfo(normalized, port, type=socket.SOCK_STREAM)
+            ]
+        except socket.gaierror as error:
+            raise ValueError("The page hostname could not be resolved.") from error
+
+    if not addresses or any(not address.is_global for address in addresses):
+        raise ValueError("Private or non-public network addresses cannot be fetched.")
+    return str(addresses[0])
+
+
 def _validate_public_url(url: str) -> urllib.parse.SplitResult:
     """Reject unsafe URL schemes and hosts before making an outbound request."""
     parsed = urllib.parse.urlsplit(url)
@@ -65,27 +88,57 @@ def _validate_public_url(url: str) -> urllib.parse.SplitResult:
         raise ValueError("The URL must have a hostname and cannot contain credentials.")
     if parsed.port not in {None, 80, 443}:
         raise ValueError("Only standard HTTP and HTTPS ports are allowed.")
-    hostname = parsed.hostname.rstrip(".").lower()
-    if hostname == "localhost" or hostname.endswith((".localhost", ".local")):
-        raise ValueError("Local network addresses cannot be fetched.")
-
-    try:
-        addresses = {ipaddress.ip_address(hostname)}
-    except ValueError:
-        try:
-            addresses = {
-                ipaddress.ip_address(item[4][0])
-                for item in socket.getaddrinfo(
-                    hostname,
-                    parsed.port or (443 if parsed.scheme == "https" else 80),
-                )
-            }
-        except socket.gaierror as error:
-            raise ValueError("The page hostname could not be resolved.") from error
-
-    if not addresses or any(not address.is_global for address in addresses):
-        raise ValueError("Private or non-public network addresses cannot be fetched.")
+    _resolve_public_address(
+        parsed.hostname,
+        parsed.port or (443 if parsed.scheme == "https" else 80),
+    )
     return parsed
+
+
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    """Connect to a validated IP while retaining the original HTTP Host header."""
+
+    def __init__(self, host: str, **kwargs: Any) -> None:
+        super().__init__(host, **kwargs)
+        self._pinned_ip = _resolve_public_address(self.host, self.port or 80)
+
+    def connect(self) -> None:
+        self.sock = socket.create_connection(
+            (self._pinned_ip, self.port or 80),
+            self.timeout,
+            self.source_address,
+        )
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """Pin the TCP destination while preserving TLS SNI and certificate validation."""
+
+    def __init__(self, host: str, **kwargs: Any) -> None:
+        super().__init__(host, **kwargs)
+        self._pinned_ip = _resolve_public_address(self.host, self.port or 443)
+
+    def connect(self) -> None:
+        raw_socket = socket.create_connection(
+            (self._pinned_ip, self.port or 443),
+            self.timeout,
+            self.source_address,
+        )
+        self.sock = self._context.wrap_socket(raw_socket, server_hostname=self.host)
+
+
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, request: urllib.request.Request) -> Any:
+        return self.do_open(_PinnedHTTPConnection, request)
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, request: urllib.request.Request) -> Any:
+        return self.do_open(
+            _PinnedHTTPSConnection,
+            request,
+            context=self._context,
+            check_hostname=self._check_hostname,
+        )
 
 
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -112,7 +165,14 @@ def fetch_public_page(
 ) -> dict[str, str]:
     """Fetch and extract readable text from a public HTML or plain-text page."""
     _validate_public_url(url)
-    opener = urllib.request.build_opener(_SafeRedirectHandler)
+    # Bypass environment proxies: a proxy would perform its own DNS lookup and
+    # defeat the connection-time IP pinning performed by the custom handlers.
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        _PinnedHTTPHandler(),
+        _PinnedHTTPSHandler(),
+        _SafeRedirectHandler(),
+    )
     request = urllib.request.Request(
         url,
         headers={
