@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import time
-from collections import defaultdict, deque
+from collections import deque
 from collections.abc import Callable
 from threading import Lock
 
@@ -46,8 +46,14 @@ class ChatRateLimiter:
         session_per_day: int = 120,
         ip_per_minute: int = 30,
         ip_per_day: int = 600,
+        max_tracked_keys: int = 20000,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        if min(session_per_minute, session_per_day, ip_per_minute, ip_per_day) < 1:
+            raise ValueError("Rate limits must be positive.")
+        if max_tracked_keys < 4:
+            raise ValueError("max_tracked_keys must be at least 4.")
+        self.max_tracked_keys = max_tracked_keys
         self.limits = (
             (60.0, session_per_minute, "session minute"),
             (86400.0, session_per_day, "session day"),
@@ -55,7 +61,7 @@ class ChatRateLimiter:
             (86400.0, ip_per_day, "IP day"),
         )
         self.clock = clock
-        self._events: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+        self._events: dict[tuple[str, str], deque[float]] = {}
         self._lock = Lock()
 
     def check(self, session_id: str, client_ip: str) -> tuple[bool, int]:
@@ -68,14 +74,18 @@ class ChatRateLimiter:
         )
         with self._lock:
             for (window, limit, _), key in zip(self.limits, keys, strict=True):
-                events = self._events[key]
+                events = self._events.get(key)
+                if events is None:
+                    continue
                 while events and events[0] <= now - window:
                     events.popleft()
-                if len(events) >= limit:
+                if not events:
+                    self._events.pop(key, None)
+                elif len(events) >= limit:
                     return False, max(1, int(window - (now - events[0])))
-            for key in keys:
-                self._events[key].append(now)
-            if len(self._events) > 10000:
+
+            missing_keys = sum(key not in self._events for key in keys)
+            if len(self._events) + missing_keys > self.max_tracked_keys:
                 cutoff = now - 86400
                 stale = [
                     key
@@ -84,4 +94,9 @@ class ChatRateLimiter:
                 ]
                 for key in stale:
                     self._events.pop(key, None)
+                if len(self._events) + sum(key not in self._events for key in keys) > self.max_tracked_keys:
+                    return False, 60
+
+            for key in keys:
+                self._events.setdefault(key, deque()).append(now)
             return True, 0
