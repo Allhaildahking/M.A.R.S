@@ -12,16 +12,24 @@ const SESSION_COOKIE = "mars_session";
 const SESSION_MAX_AGE = 60 * 60 * 24 * 30;
 
 function signSession(sessionId: string, secret: string): string {
-  const signature = createHmac("sha256", secret).update(sessionId).digest("hex");
-  return `${sessionId}.${signature}`;
+  const expiresAt = Math.floor(Date.now() / 1000) + SESSION_MAX_AGE;
+  const signedValue = `${sessionId}.${expiresAt}`;
+  const signature = createHmac("sha256", secret).update(signedValue).digest("hex");
+  return `${signedValue}.${signature}`;
 }
 
 function isValidSession(value: string | undefined, secret: string): value is string {
-  if (!value || value.length > 160) return false;
-  const [sessionId, signature, extra] = value.split(".");
+  if (!value || value.length > 180) return false;
+  const [sessionId, expiryText, signature, extra] = value.split(".");
   if (extra !== undefined || !/^[a-f0-9]{64}$/.test(sessionId || "") ||
-      !/^[a-f0-9]{64}$/.test(signature || "")) return false;
-  const expected = createHmac("sha256", secret).update(sessionId).digest();
+      !/^\\d{10}$/.test(expiryText || "") || !/^[a-f0-9]{64}$/.test(signature || "")) {
+    return false;
+  }
+  const expiresAt = Number(expiryText);
+  const now = Math.floor(Date.now() / 1000);
+  if (expiresAt <= now || expiresAt > now + SESSION_MAX_AGE + 60) return false;
+  const signedValue = `${sessionId}.${expiryText}`;
+  const expected = createHmac("sha256", secret).update(signedValue).digest();
   const supplied = Buffer.from(signature, "hex");
   return supplied.length === expected.length && timingSafeEqual(supplied, expected);
 }
