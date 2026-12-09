@@ -298,3 +298,76 @@ def test_https_connection_pins_ip_and_preserves_original_tls_hostname(monkeypatc
 
     assert connected == [resolved]
     assert server_names == ["example.com"]
+
+
+
+def test_http_connection_falls_back_to_next_validated_public_address(monkeypatch) -> None:
+    addresses = ("93.184.216.34", "2606:4700:4700::1111")
+    connected: list[tuple[str, int]] = []
+
+    def fake_getaddrinfo(host: str, port: int, **kwargs):
+        assert host == "example.com"
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", (addresses[0], port)),
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", (addresses[1], port, 0, 0)),
+        ]
+
+    class FakeSocket:
+        pass
+
+    def fake_create_connection(address, timeout, source_address):
+        connected.append(address)
+        if address[0] == addresses[0]:
+            raise OSError("first address is unreachable")
+        return FakeSocket()
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(socket, "create_connection", fake_create_connection)
+
+    connection = _PinnedHTTPConnection("example.com", timeout=1)
+    connection.connect()
+
+    assert connected == [(addresses[0], 80), (addresses[1], 80)]
+    assert connection.sock is not None
+
+
+def test_https_connection_falls_back_and_preserves_tls_hostname(monkeypatch) -> None:
+    addresses = ("93.184.216.34", "2606:4700:4700::1111")
+    connected: list[tuple[str, int]] = []
+    server_names: list[str] = []
+
+    def fake_getaddrinfo(host: str, port: int, **kwargs):
+        assert host == "example.com"
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", (addresses[0], port)),
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", (addresses[1], port, 0, 0)),
+        ]
+
+    class FakeSocket:
+        def close(self):
+            pass
+
+    class FakeTLSContext:
+        def wrap_socket(self, raw_socket, *, server_hostname: str):
+            server_names.append(server_hostname)
+            return raw_socket
+
+    def fake_create_connection(address, timeout, source_address):
+        connected.append(address)
+        if address[0] == addresses[0]:
+            raise OSError("first address is unreachable")
+        return FakeSocket()
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(socket, "create_connection", fake_create_connection)
+
+    connection = _PinnedHTTPSConnection(
+        "example.com",
+        timeout=1,
+        context=FakeTLSContext(),
+    )
+    connection.connect()
+
+    assert connected == [(addresses[0], 443), (addresses[1], 443)]
+    assert server_names == ["example.com"]
+    assert connection.sock is not None
