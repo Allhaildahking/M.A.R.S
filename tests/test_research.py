@@ -2,10 +2,10 @@ import socket
 
 from mars.tools import ToolPermission, ToolRegistry, ToolResult
 from mars.tools.research import (
-    _PinnedHTTPConnection,
     WebFetchTool,
     WebResearchTool,
     WebSearchTool,
+    _PinnedHTTPConnection,
     _ReadableHTML,
     _validate_public_url,
     register_web_research_tools,
