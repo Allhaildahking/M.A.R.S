@@ -127,7 +127,7 @@ def test_chat_restores_browser_history_after_backend_session_loss() -> None:
 
 def test_chat_does_not_overwrite_live_backend_history_with_browser_history() -> None:
     engine = Mars(provider=EchoProvider())
-    live_scope = scoped_conversation_id(SESSION_SECRET, "a" * 64, "live-session")
+    live_scope = session_security.scoped_conversation_id(SESSION_SECRET, "a" * 64, "live-session")
     engine.respond("Trusted server-side context.", conversation_id=live_scope)
     client = TestClient(
         create_app(mars=engine, api_token="test-token", session_secret=SESSION_SECRET)
