@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
@@ -7,6 +9,27 @@ from mars.api import _build_mars, _build_tool_registry, create_app
 from mars.config import Settings
 from mars.core import Mars
 from mars.providers import EchoProvider, OpenAICompatibleProvider
+from mars.session_security import scoped_conversation_id
+
+
+SESSION_SECRET = "test-session-secret-that-is-at-least-32-bytes"
+
+
+def session_token(session_id: str = "a" * 64) -> str:
+    signature = hmac.new(
+        SESSION_SECRET.encode(),
+        session_id.encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"{session_id}.{signature}"
+
+
+def auth_headers(session_id: str = "a" * 64) -> dict[str, str]:
+    return {
+        "Authorization": "Bearer test-token",
+        "X-MARS-Session": session_token(session_id),
+        "X-MARS-Client-IP": "192.0.2.10",
+    }
 
 
 def make_client() -> TestClient:
@@ -14,6 +37,7 @@ def make_client() -> TestClient:
         create_app(
             mars=Mars(provider=EchoProvider()),
             api_token="test-token",
+            session_secret=SESSION_SECRET,
         )
     )
 
@@ -36,7 +60,7 @@ def test_chat_returns_model_response_with_valid_token() -> None:
     response = make_client().post(
         "/v1/chat",
         json={"message": "Hello MARS", "conversation_id": "test-session"},
-        headers={"Authorization": "Bearer test-token"},
+        headers=auth_headers(),
     )
 
     assert response.status_code == 200
@@ -50,7 +74,7 @@ def test_chat_creator_question_returns_canonical_identity() -> None:
     response = make_client().post(
         "/v1/chat",
         json={"message": "Who created you?"},
-        headers={"Authorization": "Bearer test-token"},
+        headers=auth_headers(),
     )
 
     assert response.status_code == 200
@@ -176,3 +200,72 @@ def test_explicit_model_api_key_overrides_provider_specific_key(monkeypatch) -> 
     monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-secret")
 
     assert Settings().model_api_key == "explicit-key"
+
+
+
+def test_chat_rejects_missing_or_invalid_signed_browser_session() -> None:
+    client = make_client()
+    missing = client.post(
+        "/v1/chat",
+        json={"message": "Hello", "conversation_id": "private-chat"},
+        headers={"Authorization": "Bearer test-token"},
+    )
+    forged = client.post(
+        "/v1/chat",
+        json={"message": "Hello", "conversation_id": "private-chat"},
+        headers={
+            "Authorization": "Bearer test-token",
+            "X-MARS-Session": "a" * 64 + "." + "0" * 64,
+        },
+    )
+
+    assert missing.status_code == 401
+    assert forged.status_code == 401
+
+
+def test_browser_conversation_ids_are_isolated_between_signed_sessions() -> None:
+    engine = Mars(provider=EchoProvider())
+    client = TestClient(
+        create_app(mars=engine, api_token="test-token", session_secret=SESSION_SECRET)
+    )
+    first_id = "a" * 64
+    second_id = "b" * 64
+
+    first = client.post(
+        "/v1/chat",
+        json={"message": "Private message from session one.", "conversation_id": "same-id"},
+        headers=auth_headers(first_id),
+    )
+    second = client.post(
+        "/v1/chat",
+        json={"message": "A separate session.", "conversation_id": "same-id"},
+        headers=auth_headers(second_id),
+    )
+
+    first_scope = scoped_conversation_id(SESSION_SECRET, first_id, "same-id")
+    second_scope = scoped_conversation_id(SESSION_SECRET, second_id, "same-id")
+    assert first.status_code == second.status_code == 200
+    assert first_scope != second_scope
+    assert "Private message from session one." in [
+        item.content for item in engine.conversations.get(first_scope).messages
+    ]
+    assert all(
+        "Private message from session one." not in item.content
+        for item in engine.conversations.get(second_scope).messages
+    )
+
+
+def test_chat_rate_limit_returns_429_and_retry_after() -> None:
+    client = make_client()
+    responses = [
+        client.post(
+            "/v1/chat",
+            json={"message": f"Request {index}", "conversation_id": "limited"},
+            headers=auth_headers(),
+        )
+        for index in range(13)
+    ]
+
+    assert all(response.status_code == 200 for response in responses[:12])
+    assert responses[-1].status_code == 429
+    assert int(responses[-1].headers["retry-after"]) > 0
