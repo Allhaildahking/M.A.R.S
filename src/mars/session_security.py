@@ -69,7 +69,11 @@ class ChatRateLimiter:
                 self._events[key].append(now)
             if len(self._events) > 10000:
                 cutoff = now - 86400
-                stale = [key for key, events in self._events.items() if not events or events[-1] <= cutoff]
+                stale = [
+                    key
+                    for key, events in self._events.items()
+                    if not events or events[-1] <= cutoff
+                ]
                 for key in stale:
                     self._events.pop(key, None)
             return True, 0
