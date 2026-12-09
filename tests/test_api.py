@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from mars.api import _build_tool_registry, create_app
 from mars.core import Mars
 from mars.providers import EchoProvider
+
 session_security = importlib.import_module("mars.session_security")
 
 
@@ -118,7 +119,11 @@ def test_chat_restores_browser_history_after_backend_session_loss() -> None:
     )
 
     assert response.status_code == 200
-    restored_scope = session_security.scoped_conversation_id(SESSION_SECRET, "a" * 64, "restored-session")
+    restored_scope = session_security.scoped_conversation_id(
+        SESSION_SECRET,
+        "a" * 64,
+        "restored-session",
+    )
     stored = engine.conversations.get(restored_scope).messages
     assert stored[0].content == "We chose the dark layout."
     assert stored[1].content == "The dark layout is the selected direction."
@@ -210,8 +215,8 @@ def test_browser_conversation_ids_are_isolated_between_sessions() -> None:
         json={"message": "Session two.", "conversation_id": "same-id"},
         headers=auth_headers(second_id),
     )
-    first_scope = scoped_conversation_id(SESSION_SECRET, first_id, "same-id")
-    second_scope = scoped_conversation_id(SESSION_SECRET, second_id, "same-id")
+    first_scope = session_security.scoped_conversation_id(SESSION_SECRET, first_id, "same-id")
+    second_scope = session_security.scoped_conversation_id(SESSION_SECRET, second_id, "same-id")
 
     assert first.status_code == second.status_code == 200
     assert first_scope != second_scope
@@ -258,7 +263,7 @@ def test_rate_limiter_does_not_allocate_keys_for_rejected_requests() -> None:
 
 
 def test_rate_limiter_fails_closed_when_key_budget_is_full() -> None:
-    limiter = ChatRateLimiter(max_tracked_keys=4)
+    limiter = session_security.ChatRateLimiter(max_tracked_keys=4)
     assert limiter.check("a" * 64, "192.0.2.30")[0]
     key_count = len(limiter._events)
     allowed, retry_after = limiter.check("b" * 64, "192.0.2.30")
@@ -269,7 +274,7 @@ def test_rate_limiter_fails_closed_when_key_budget_is_full() -> None:
 
 def test_rate_limiter_reports_longest_active_cooldown() -> None:
     now = [1000.0]
-    limiter = ChatRateLimiter(
+    limiter = session_security.ChatRateLimiter(
         session_per_minute=1,
         session_per_day=2,
         ip_per_minute=10,
