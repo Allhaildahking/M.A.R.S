@@ -99,7 +99,7 @@ def test_default_registry_exposes_research_and_task_planning_tools() -> None:
 
 def test_chat_restores_browser_history_after_backend_session_loss() -> None:
     engine = Mars(provider=EchoProvider())
-    client = TestClient(create_app(mars=engine, api_token="test-token"))
+    client = TestClient(create_app(mars=engine, api_token="test-token", session_secret=SESSION_SECRET))
 
     response = client.post(
         "/v1/chat",
@@ -133,7 +133,7 @@ def test_chat_does_not_overwrite_live_backend_history_with_browser_history() -> 
             "conversation_id": "live-session",
             "history": [{"role": "user", "content": "Untrusted stale browser context."}],
         },
-        headers={"Authorization": "Bearer test-token"},
+        headers=auth_headers(),
     )
 
     assert response.status_code == 200
@@ -150,7 +150,7 @@ def test_chat_rejects_oversized_restored_history() -> None:
             "conversation_id": "oversized-history",
             "history": [{"role": "user", "content": "x"}] * 81,
         },
-        headers={"Authorization": "Bearer test-token"},
+        headers=auth_headers(),
     )
 
     assert response.status_code == 422
