@@ -73,6 +73,7 @@ class ChatRateLimiter:
             ("ip-day", client_ip),
         )
         with self._lock:
+            longest_retry_after = 0
             for (window, limit, _), key in zip(self.limits, keys, strict=True):
                 events = self._events.get(key)
                 if events is None:
@@ -82,7 +83,10 @@ class ChatRateLimiter:
                 if not events:
                     self._events.pop(key, None)
                 elif len(events) >= limit:
-                    return False, max(1, int(window - (now - events[0])))
+                    retry_after = max(1, int(window - (now - events[0])))
+                    longest_retry_after = max(longest_retry_after, retry_after)
+            if longest_retry_after:
+                return False, longest_retry_after
 
             missing_keys = sum(key not in self._events for key in keys)
             if len(self._events) + missing_keys > self.max_tracked_keys:
