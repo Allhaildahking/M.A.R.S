@@ -10,7 +10,7 @@ from mars.api import _build_mars, _build_tool_registry, create_app
 from mars.config import Settings
 from mars.core import Mars
 from mars.providers import EchoProvider, OpenAICompatibleProvider
-from mars.session_security import scoped_conversation_id
+from mars.session_security import ChatRateLimiter, scoped_conversation_id
 
 api_module = importlib.import_module("mars.api")
 
@@ -292,3 +292,37 @@ def test_chat_rate_limit_returns_429_and_retry_after() -> None:
     assert all(response.status_code == 200 for response in responses[:12])
     assert responses[-1].status_code == 429
     assert int(responses[-1].headers["retry-after"]) > 0
+
+
+
+def test_rate_limiter_does_not_allocate_session_keys_for_rejected_requests() -> None:
+    limiter = ChatRateLimiter(
+        session_per_minute=10,
+        session_per_day=100,
+        ip_per_minute=3,
+        ip_per_day=20,
+    )
+    for index in range(3):
+        allowed, _ = limiter.check(f"{index:064x}", "192.0.2.20")
+        assert allowed
+
+    key_count_before_rejections = len(limiter._events)
+    for index in range(100):
+        allowed, retry_after = limiter.check(f"{index + 100:064x}", "192.0.2.20")
+        assert not allowed
+        assert retry_after > 0
+
+    assert len(limiter._events) == key_count_before_rejections
+
+
+def test_rate_limiter_fails_closed_when_its_key_budget_is_full() -> None:
+    limiter = ChatRateLimiter(max_tracked_keys=4)
+    allowed, _ = limiter.check("a" * 64, "192.0.2.30")
+    assert allowed
+    key_count = len(limiter._events)
+
+    allowed, retry_after = limiter.check("b" * 64, "192.0.2.30")
+
+    assert not allowed
+    assert retry_after == 60
+    assert len(limiter._events) == key_count
