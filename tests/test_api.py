@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-import mars.api as api_module
+from mars import api as api_module
 from mars.api import _build_mars, _build_tool_registry, create_app
 from mars.config import Settings
 from mars.core import Mars
@@ -99,7 +99,9 @@ def test_default_registry_exposes_research_and_task_planning_tools() -> None:
 
 def test_chat_restores_browser_history_after_backend_session_loss() -> None:
     engine = Mars(provider=EchoProvider())
-    client = TestClient(create_app(mars=engine, api_token="test-token", session_secret=SESSION_SECRET))
+    client = TestClient(
+        create_app(mars=engine, api_token="test-token", session_secret=SESSION_SECRET)
+    )
 
     response = client.post(
         "/v1/chat",
@@ -115,7 +117,8 @@ def test_chat_restores_browser_history_after_backend_session_loss() -> None:
     )
 
     assert response.status_code == 200
-    stored = engine.conversations.get(scoped_conversation_id(SESSION_SECRET, "a" * 64, "restored-session")).messages
+    scoped_id = scoped_conversation_id(SESSION_SECRET, "a" * 64, "restored-session")
+    stored = engine.conversations.get(scoped_id).messages
     assert stored[0].content == "We chose the dark layout."
     assert stored[1].content == "The dark layout is the selected direction."
     assert stored[2].content == "What was the earlier decision?"
@@ -140,7 +143,7 @@ def test_chat_does_not_overwrite_live_backend_history_with_browser_history() -> 
     )
 
     assert response.status_code == 200
-    stored = engine.conversations.get(scoped_conversation_id(SESSION_SECRET, "a" * 64, "live-session")).messages
+    stored = engine.conversations.get(live_scope).messages
     assert stored[0].content == "Trusted server-side context."
     assert all("Untrusted stale" not in item.content for item in stored)
 
