@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, field_validator
 from .config import settings
 from .conversation import SQLiteConversationStore
 from .core import Mars, Message
-from .providers import GeminiProvider
+from .providers import GeminiProvider, OpenAICompatibleProvider
 from .tools import (
     ToolPermission,
     ToolRegistry,
@@ -68,10 +68,27 @@ def _build_tool_registry() -> ToolRegistry:
 
 
 def _build_mars() -> Mars:
-    if not settings.gemini_api_key:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="MARS is not configured with a model API key.",
+    if settings.model_provider == "gemini":
+        if not settings.gemini_api_key:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Gemini was selected but GEMINI_API_KEY is not configured.",
+            )
+        provider = GeminiProvider()
+    else:
+        if not settings.model_api_key:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    "No hosted model API key is configured. Set MARS_MODEL_API_KEY "
+                    "for the selected OpenAI-compatible provider."
+                ),
+            )
+        provider = OpenAICompatibleProvider(
+            api_key=settings.model_api_key,
+            base_url=settings.model_base_url,
+            model=settings.model_name,
+            timeout=settings.model_timeout_seconds,
         )
     conversation_store = (
         SQLiteConversationStore(settings.conversation_db_path)
@@ -79,7 +96,7 @@ def _build_mars() -> Mars:
         else None
     )
     return Mars(
-        provider=GeminiProvider(),
+        provider=provider,
         tools=_build_tool_registry(),
         conversation_store=conversation_store,
     )
@@ -97,6 +114,7 @@ def create_app(*, mars: Mars | None = None, api_token: str | None = None) -> Fas
             engine = _build_mars()
         return engine
 
+    @app.get("/api/health", response_model=HealthResponse)
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:
         return HealthResponse(status="ok", service="mars-api")

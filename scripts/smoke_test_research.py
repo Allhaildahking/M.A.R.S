@@ -1,8 +1,8 @@
-"""Run a live Gemini + web research smoke test.
+"""Run a live hosted-model + web research smoke test.
 
 Usage:
-    GEMINI_API_KEY=... python scripts/smoke_test_research.py
-    GEMINI_API_KEY=... python scripts/smoke_test_research.py "latest NASA Artemis update"
+    MARS_MODEL_API_KEY=... python scripts/smoke_test_research.py
+    MARS_MODEL_API_KEY=... python scripts/smoke_test_research.py "latest NASA Artemis update"
 
 The API key is read from the environment and is never printed.
 """
@@ -14,7 +14,7 @@ import sys
 
 from mars.config import settings
 from mars.core import Mars
-from mars.providers import GeminiProvider
+from mars.providers import GeminiProvider, OpenAICompatibleProvider
 from mars.tools import ToolPermission, ToolRegistry, ToolResult, register_web_research_tools
 
 
@@ -42,12 +42,21 @@ class RecordingMars(Mars):
 
 
 def main() -> int:
-    if not settings.gemini_api_key:
-        print(
-            "FAIL: GEMINI_API_KEY is not set. Set it in your shell environment "
-            "and run this command again."
+    if settings.model_provider == "gemini":
+        if not settings.gemini_api_key:
+            print("FAIL: GEMINI_API_KEY is not set.")
+            return 2
+        provider = GeminiProvider()
+    else:
+        if not settings.model_api_key:
+            print("FAIL: MARS_MODEL_API_KEY (or the provider-specific key) is not set.")
+            return 2
+        provider = OpenAICompatibleProvider(
+            api_key=settings.model_api_key,
+            base_url=settings.model_base_url,
+            model=settings.model_name,
+            timeout=settings.model_timeout_seconds,
         )
-        return 2
 
     query = " ".join(sys.argv[1:]).strip() or (
         "Find a recent official update about NASA's Artemis program. "
@@ -55,26 +64,20 @@ def main() -> int:
     )
     registry = ToolRegistry()
     register_web_research_tools(registry)
-    mars = RecordingMars(
-        provider=GeminiProvider(),
-        tools=registry,
-        max_tool_rounds=5,
-    )
+    mars = RecordingMars(provider=provider, tools=registry, max_tool_rounds=5)
 
     print(f"Question: {query}")
-    print("Running live Gemini + web research test...")
+    print(f"Running live {settings.model_provider} + web research test...")
     try:
-        answer = mars.respond(
-            query,
-            allowed_permissions={ToolPermission.READ},
-        )
+        answer = mars.respond(query, allowed_permissions={ToolPermission.READ})
     except Exception as error:
         print(f"FAIL: Live request raised {type(error).__name__}: {error}")
         return 1
 
     print("\nMARS answer:\n")
     print(answer)
-    urls = re.findall(r"https?://[^\s)\]>]+", answer)
+    # Match bare URLs and URLs embedded in Markdown links.
+    urls = [url.rstrip(".,;:!?") for url in re.findall(r"https?://[^\s<>)\]]+", answer)]
     if not answer.strip():
         print("\nFAIL: MARS returned an empty answer.")
         return 1

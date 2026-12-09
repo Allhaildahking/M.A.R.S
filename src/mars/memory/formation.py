@@ -5,11 +5,17 @@ Project: MARS (Multifunctional Autonomous Reasoning System)
 Provenance marker: MARS-DG-2026
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Protocol
 
-from google import genai
-from google.genai import types
+try:
+    from google import genai
+    from google.genai import types
+except ImportError:  # Gemini memory extraction is optional.
+    genai = None
+    types = None
 from pydantic import BaseModel
 
 from ..config import settings
@@ -83,6 +89,8 @@ User message:
         model: str | None = None,
         client: genai.Client | None = None,
     ) -> None:
+        if client is None and genai is None:
+            raise RuntimeError("Gemini memory extraction requires installing mars-ai[gemini].")
         self.model = model or settings.gemini_model
         self.client = client or genai.Client(api_key=api_key or settings.gemini_api_key)
 

@@ -1,68 +1,72 @@
-# M.A.R.S. licensing and permissions
+# M.A.R.S. licensing
 
-**Owner:** Destiny Growrich  
 **Project:** M.A.R.S. — Multifunctional Autonomous Reasoning System  
-**Licence:** M.A.R.S. Controlled Personal-Use License, version 1.0  
-**Status:** Restricted, proprietary; not open source.
+**Copyright holder:** Destiny Growrich  
+**Project licence:** MIT License  
+**Licence file:** [LICENSE](../LICENSE)
 
-## Default permission
+## Project code
 
-An individual may download, run, evaluate, and privately modify M.A.R.S. only
-for personal, non-commercial use, subject to the attribution condition below.
-This permission does not extend to an employer, company, client, or other
-organisation.
+Original M.A.R.S. code and documentation authored for this repository are
+distributed under the MIT License. The licence permits use, modification,
+distribution, sublicensing, and commercial use, provided the copyright and
+permission notice is retained in copies or substantial portions.
 
-No permission is granted by default to redistribute, publish, sell, sublicense,
-white-label, commercially operate, or offer M.A.R.S. as a hosted service.
-Modified copies may not be shared. Expanded rights require separate prior
-written permission from the owner.
+The project attribution shown in the application identifies its creator:
+"M.A.R.S. — Created and owned by Destiny Growrich." It is a provenance credit,
+not a restriction on the permissions granted by the MIT License.
 
-## Mandatory attribution — including private installations
+## Scope and third-party components
 
-Every running installation must visibly display:
+The root MIT licence applies only to material owned by the project copyright
+holder. It does not replace or override licences for third-party packages,
+fonts, icons, code, models, datasets, or other assets. Those components retain
+their own terms and notices.
 
-> M.A.R.S. — Created and owned by Destiny Growrich.
+The dependency inventory workflow records resolved package versions and
+licence metadata and collects available upstream licence/notice files. It is
+an evidence-gathering aid, not a legal compatibility verdict. Missing notice
+files and components with additional bundled libraries require manual review.
 
-This applies even when M.A.R.S. runs only on a private computer, local network,
-or offline environment. The credit must remain legible and available during
-ordinary use. Source copies and private modifications must retain the
-copyright, licence, and provenance notices.
+## Findings from the current dependency snapshot
 
-The application UI includes this credit in its persistent interface footer.
-Do not remove or hide it.
+The CI inventory generated on 7 December 2026 identified items that need
+attention before distributing bundled application builds:
 
-## Third-party components
+- `@img/sharp-libvips-linux-x64` is labelled `LGPL-3.0-or-later`. Its
+  bundled README also identifies LGPLv3-covered native libraries, alongside
+  components under other licences. Review the exact binary bundle, source and
+  relinking obligations before redistributing it.
+- `caniuse-lite` is labelled `CC-BY-4.0`; preserve the required attribution
+  for its browser-compatibility data.
+- Python `certifi` is labelled `MPL-2.0`; retain and review its notice.
+- The collector could not copy a licence text for Python `primp` 2.0.2 or
+  npm `client-only` 0.0.1. Their package metadata reports MIT, but the missing
+  text files remain manual follow-up items.
 
-The project licence covers only material owned by Destiny Growrich. Dependencies,
-frameworks, fonts, icons, APIs, models, datasets, and other third-party materials
-remain governed by their own terms. A project-level controlled licence cannot
-override those terms.
+These are findings from the dependency versions resolved by that CI run, not
+a permanent statement about every future install. Re-run the inventory when
+dependencies change and review the attached CI artifact before a release.
 
-## Audit status and release gate
+## Dependency audit and release gate
 
-The repository's current dependency declarations use version ranges and do not
-include Python or npm lockfiles. The existing CI pip-audit job checks known
-vulnerabilities; it is not a licence-compliance audit.
+The repository's dependency declarations currently use version ranges and do
+not include complete Python and frontend lockfiles. CI records the resolved
+versions for each run, but the inventory is not yet a reproducible release
+bill of materials.
 
-Before commercial distribution or issuing third-party licences, complete and
-record:
+Before distributing a packaged build, review:
 
-1. A reproducible Python and frontend dependency inventory, including
-   transitive dependencies.
-2. A licence identification and compatibility review for every dependency
-   and bundled asset.
-3. A review of any copied, adapted, generated, or vendored code and its origin.
-4. A legal review of the custom licence and any separate commercial agreement.
+1. The exact dependency versions included in that build.
+2. Each dependency's licence and required notices.
+3. Nested or bundled native libraries and their source/relinking obligations.
+4. Attribution obligations for data such as browser-compatibility datasets.
+5. Any copied, adapted, generated, or vendored code and its origin.
 
-No conclusion that all dependency licences are compatible is made by this
-document. No third-party component is claimed as original M.A.R.S. work.
+In particular, review LGPL-covered native components and attribution-bearing
+datasets in the frontend dependency tree before redistributing bundled builds.
+The project MIT licence does not grant rights to those components.
 
-## Requests for expanded permission
-
-Commercial use, organisational use, redistribution, hosted deployment,
-white-label rights, or other expanded permissions require a separate written
-agreement signed or expressly approved by Destiny Growrich.
-
-This document is an engineering and project-policy summary. The authoritative
-terms are in the repository-root LICENSE file. Obtain qualified legal review
-before relying on the custom terms for commercial distribution.
+This document is an engineering summary, not legal advice. Obtain qualified
+legal review for a commercial distribution plan or any uncertain third-party
+licence obligation.

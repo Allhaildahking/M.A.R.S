@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from google.genai import types
 
 from mars.core import Message
-from mars.providers import GeminiProvider
+from mars.providers import GeminiProvider, OpenAICompatibleProvider
 from mars.tools import ToolCall
 
 
@@ -230,3 +230,126 @@ def test_gemini_schema_removes_unsupported_additional_properties() -> None:
 
     assert "additionalProperties" not in schema
     assert "additionalProperties" not in schema["properties"]["nested"]
+
+
+
+def test_openai_compatible_provider_serializes_tool_round_trip() -> None:
+    provider = OpenAICompatibleProvider(
+        api_key="test-key",
+        base_url="https://api.groq.com/openai/v1",
+        model="openai/gpt-oss-20b",
+    )
+    messages = [
+        Message(role="system", content="You are MARS."),
+        Message(role="user", content="Find latest AI news."),
+        Message(
+            role="assistant",
+            content=(
+                '{"text":"","tool_calls":[{"name":"web_search",'
+                '"arguments":{"query":"AI news"},"id":"call-1"}]}'
+            ),
+        ),
+        Message(
+            role="tool",
+            content="Found two sources.",
+            tool_name="web_search",
+            tool_call_id="call-1",
+        ),
+    ]
+
+    serialized = provider._messages(messages)
+
+    assert serialized[0] == {"role": "system", "content": "You are MARS."}
+    assert serialized[2]["tool_calls"][0]["id"] == "call-1"
+    assert serialized[2]["tool_calls"][0]["function"]["name"] == "web_search"
+    assert serialized[3]["role"] == "tool"
+    assert serialized[3]["tool_call_id"] == "call-1"
+
+
+def test_openai_compatible_provider_forces_live_search_and_parses_tool_calls(
+    monkeypatch,
+) -> None:
+    provider = OpenAICompatibleProvider(
+        api_key="test-key",
+        base_url="https://api.groq.com/openai/v1",
+        model="openai/gpt-oss-20b",
+    )
+    observed = {}
+
+    def fake_complete(messages, tool_specs=None, tool_choice="auto"):
+        observed["tool_choice"] = tool_choice
+        observed["tools"] = tool_specs
+        return {
+            "choices": [{
+                "message": {
+                    "content": None,
+                    "tool_calls": [{
+                        "id": "call-live",
+                        "function": {
+                            "name": "web_search",
+                            "arguments": '{"query":"recent AI","max_results":3}',
+                        },
+                    }],
+                },
+            }],
+        }
+
+    monkeypatch.setattr(provider, "_complete", fake_complete)
+    turn = provider.generate_turn(
+        [Message(role="user", content="Find the latest AI news.")],
+        [{
+            "name": "web_search",
+            "description": "Search the public web.",
+            "input_schema": {
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+            },
+        }],
+    )
+
+    assert observed["tool_choice"] == {
+        "type": "function",
+        "function": {"name": "web_search"},
+    }
+    assert turn.tool_calls == (
+        ToolCall(
+            name="web_search",
+            arguments={"query": "recent AI", "max_results": 3},
+            call_id="call-live",
+        ),
+    )
+
+def test_openai_compatible_provider_sends_authenticated_chat_completion(monkeypatch) -> None:
+    import io
+    import json
+    import urllib.request
+
+    provider = OpenAICompatibleProvider(
+        api_key="test-key",
+        base_url="https://api.groq.com/openai/v1/",
+        model="openai/gpt-oss-20b",
+    )
+    observed: dict[str, object] = {}
+
+    def fake_urlopen(request, timeout):
+        observed["url"] = request.full_url
+        observed["authorization"] = request.get_header("Authorization")
+        observed["payload"] = json.loads(request.data.decode("utf-8"))
+        observed["timeout"] = timeout
+        return io.BytesIO(
+            b'{"choices":[{"message":{"role":"assistant","content":"Hosted reply"}}]}'
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    answer = provider.generate([Message(role="user", content="Hello MARS.")])
+
+    assert answer == "Hosted reply"
+    assert observed["url"] == "https://api.groq.com/openai/v1/chat/completions"
+    assert observed["authorization"] == "Bearer test-key"
+    assert observed["payload"]["model"] == "openai/gpt-oss-20b"
+    assert observed["payload"]["messages"] == [
+        {"role": "user", "content": "Hello MARS."}
+    ]
+    assert observed["timeout"] == 45

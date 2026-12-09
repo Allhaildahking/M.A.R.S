@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 
 from api import index as vercel_api
+from mars.api import create_app
 from mars.core import Mars, Message
 
 
@@ -15,9 +16,8 @@ class HistoryCaptureProvider:
 
 def test_vercel_chat_passes_client_history_to_the_model(monkeypatch) -> None:
     provider = HistoryCaptureProvider()
-    monkeypatch.setenv("MARS_API_TOKEN", "test-token")
-    monkeypatch.setattr(vercel_api, "mars", Mars(provider=provider))
-    monkeypatch.setattr(vercel_api, "provider_name", "test")
+    app = create_app(mars=Mars(provider=provider), api_token="test-token")
+    monkeypatch.setattr(vercel_api, "app", app)
 
     response = TestClient(vercel_api.app).post(
         "/v1/chat",
@@ -33,7 +33,7 @@ def test_vercel_chat_passes_client_history_to_the_model(monkeypatch) -> None:
     )
 
     assert response.status_code == 200
-    assert response.json()["response"] == "Your name is Destiny."
+    assert response.json()["answer"] == "Your name is Destiny."
     assert any(
         message.role == "user" and message.content == "My name is Destiny."
         for message in provider.messages
@@ -45,14 +45,15 @@ def test_vercel_chat_passes_client_history_to_the_model(monkeypatch) -> None:
 
 
 def test_vercel_chat_rejects_oversized_history(monkeypatch) -> None:
-    monkeypatch.setenv("MARS_API_TOKEN", "test-token")
+    app = create_app(mars=Mars(provider=HistoryCaptureProvider()), api_token="test-token")
+    monkeypatch.setattr(vercel_api, "app", app)
     response = TestClient(vercel_api.app).post(
         "/v1/chat",
         json={
             "message": "Hello",
             "history": [
                 {"role": "user", "content": f"message {index}"}
-                for index in range(25)
+                for index in range(81)
             ],
         },
         headers={"Authorization": "Bearer test-token"},
