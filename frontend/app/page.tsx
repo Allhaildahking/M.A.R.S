@@ -38,6 +38,29 @@ function titleFrom(messages: Message[]): string {
   return first.length > 42 ? first.slice(0, 39).trimEnd() + "…" : first;
 }
 
+function boundHistory(messages: Message[]): Message[] {
+  const correctionPattern = /\b(?:no|actually|i meant|i said|i prefer|i want|keep it|please use|not (?:the|that|this|what)|that's wrong|you misunderstood|don't|do not|stop|instead|correction)\b/i;
+  const correctionIndexes = messages
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => item.role === "user" && correctionPattern.test(item.content))
+    .slice(-6)
+    .map(({ index }) => index);
+  const priority = new Set(correctionIndexes);
+  const selected = new Set<number>(correctionIndexes);
+  for (let index = Math.max(0, messages.length - 72); index < messages.length; index += 1) {
+    selected.add(index);
+  }
+  const indexes = [...selected].sort((a, b) => a - b);
+  let totalChars = indexes.reduce((sum, index) => sum + messages[index].content.length, 0);
+  while (totalChars > 72_000 && indexes.length) {
+    let removeAt = indexes.findIndex((index) => !priority.has(index));
+    if (removeAt < 0) removeAt = 0;
+    const [removedIndex] = indexes.splice(removeAt, 1);
+    totalChars -= messages[removedIndex].content.length;
+  }
+  return indexes.map((index) => messages[index]);
+}
+
 function validMessages(value: unknown): value is Message[] {
   return Array.isArray(value) && value.length <= 400 && value.every(
     (item) => item && (item.role === "user" || item.role === "assistant") && typeof item.content === "string",
@@ -194,10 +217,10 @@ export default function HomePage() {
         selectedHistory.add(item);
         return true;
       });
-    const outgoingHistory = restoredMessages.map((item) => ({
+    const outgoingHistory = boundHistory(restoredMessages.map((item) => ({
       ...item,
       content: item.content.slice(-12000),
-    }));
+    })));
     stickToBottom.current = true;
     setPrompt("");
     appendToChat(requestChatId, { role: "user", content: value });
