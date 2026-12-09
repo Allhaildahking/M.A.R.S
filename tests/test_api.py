@@ -18,12 +18,14 @@ SESSION_SECRET = "test-session-secret-that-is-at-least-32-bytes"
 
 
 def session_token(session_id: str = "a" * 64) -> str:
+    expires_at = str(int(__import__("time").time()) + 30 * 86400)
+    signed_value = f"{session_id}.{expires_at}"
     signature = hmac.new(
         SESSION_SECRET.encode(),
-        session_id.encode(),
+        signed_value.encode(),
         hashlib.sha256,
     ).hexdigest()
-    return f"{session_id}.{signature}"
+    return f"{signed_value}.{signature}"
 
 
 def auth_headers(session_id: str = "a" * 64) -> dict[str, str]:
