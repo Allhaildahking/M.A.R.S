@@ -52,6 +52,7 @@ class Settings:
     model_timeout_seconds: float = float(os.getenv("MARS_MODEL_TIMEOUT_SECONDS", "45"))
     gemini_api_key: str | None = os.getenv("GEMINI_API_KEY")
     api_token: str | None = os.getenv("MARS_API_TOKEN")
+    session_secret: str | None = os.getenv("MARS_SESSION_SECRET")
     gemini_model: str = os.getenv("MARS_GEMINI_MODEL", "gemini-3.8-flash")
     gemini_fallback_model: str | None = os.getenv(
         "MARS_GEMINI_FALLBACK_MODEL",

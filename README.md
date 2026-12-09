@@ -42,17 +42,26 @@ Core principles:
 M.A.R.S. is still a development/hackathon project. Automated tests passing does not mean
 that a public multi-user deployment is safe or production-ready.
 
-- **Private use only for now:** conversation IDs are session identifiers, not user identities.
-  Per-user session isolation and authentication are not implemented. Do not expose a shared
-  instance to multiple users or put private conversations on a public deployment.
-- **Protect model usage:** the dashboard server route adds the backend token on behalf of
-  browser requests. A public unauthenticated deployment can therefore expose the model
-  endpoint to abuse and unexpected provider costs. No per-user quotas or complete rate-limit
-  controls are currently provided. Keep the deployment access-restricted until these controls
-  exist.
-- **Research network hardening:** outbound URL validation checks hosts and redirects, but
-  DNS-rebinding protection through connection-time IP pinning remains a hardening item.
-  Treat research retrieval as untrusted input and do not use it as an execution authority.
+- **Anonymous browser sessions:** the dashboard issues a signed, HttpOnly, SameSite=Strict
+  session cookie. The API verifies the signature and scopes every browser conversation ID to
+  that session, preventing another browser session from reading or continuing its transcript
+  merely by guessing or copying the conversation ID. This is anonymous session isolation,
+  not account authentication; there is no sign-in, identity recovery, or cross-device sync.
+- **Chat quotas:** the API enforces per-session and per-client-IP sliding-window limits
+  (12 requests/minute and 120/day per session; 30/minute and 600/day per IP). The limiter is
+  process-local. The Vercel frontend uses its edge-provided `x-vercel-forwarded-for` value
+  for the IP bucket. If self-hosting, replace this with a client-IP header overwritten by a
+  trusted ingress; never trust a caller-supplied `X-Real-IP` or leftmost `X-Forwarded-For`.
+  Run one backend instance for consistent limits; multi-instance deployments need a shared
+  rate-limit store such as Redis and trusted edge-level rate limiting.
+- **Deployment safety:** keep the backend private behind the Next.js proxy. Use a strong
+  `MARS_API_TOKEN` and the same random `MARS_SESSION_SECRET` (at least 32 random bytes)
+  in both server environments. The session secret must never use a `NEXT_PUBLIC_*` variable.
+  Anonymous sessions reduce cross-session data exposure but do not replace user accounts,
+  distributed abuse controls, monitoring, or a production security review.
+- **Research network hardening:** outbound requests pin the validated public IP at connection
+  time, preserve TLS hostname verification, and revalidate redirects. Treat retrieved page
+  content as untrusted input and never as execution authority.
 - **Memory scope:** conversation history and correction carry-forward are implemented;
   durable personal facts/preferences are not yet wired into the default runtime.
 - **Task plans:** the API exposes task-plan drafting. Persistent task lifecycle operations are
@@ -96,10 +105,11 @@ container is replaced.
 
 This SQLite option is for a **single backend instance** with a persistent disk. Do not
 share the SQLite file across multiple instances; use a managed PostgreSQL database for
-multi-instance scaling. Conversation IDs are session identifiers, not user accounts or
-an authorization boundary. Keep the current single-user/private deployment model until
-per-user session isolation is implemented. This change does not add sign-in, sign-up,
-or deploy any storage configuration.
+multi-instance scaling. The browser API uses signed anonymous sessions to isolate chat IDs between browser sessions.
+This is not account authentication and does not provide cross-device identity. The SQLite
+option remains single-instance only; the current in-process rate limiter also requires one
+backend process. Multi-instance deployments need shared persistent conversation storage and
+a distributed rate-limit service. No sign-in or sign-up is included.
 
 ## Identity and response contract
 
@@ -132,7 +142,7 @@ The API reads settings from environment variables. To load the values from the `
 uvicorn mars.api:app --env-file .env --host 127.0.0.1 --port 8000
 ```
 
-Alternatively, export `MARS_MODEL_API_KEY` and `MARS_API_TOKEN` in your shell before starting Uvicorn. On Windows PowerShell, set `$env:MARS_MODEL_API_KEY` and `$env:MARS_API_TOKEN`. `GROQ_API_KEY` is also accepted as a provider-specific fallback.
+Alternatively, export `MARS_MODEL_API_KEY`, `MARS_API_TOKEN`, and `MARS_SESSION_SECRET` in your shell before starting Uvicorn. On Windows PowerShell, set `$env:MARS_MODEL_API_KEY` and `$env:MARS_API_TOKEN`. `GROQ_API_KEY` is also accepted as a provider-specific fallback.
 
 When running `uvicorn mars.api:app` locally, the health endpoint is `/health` and chat is served at `/v1/chat`. Both require the API token for chat requests as appropriate. On Vercel, the public health endpoint is `/api/health`; the API service also exposes `/v1/chat` so the dashboard proxy can use the same versioned chat path in both environments. Do not put `MARS_API_TOKEN` in a `NEXT_PUBLIC_*` variable or browser-side code.
 
@@ -183,9 +193,13 @@ The dashboard's `/api/chat` server route proxies requests to the FastAPI service
 ```dotenv
 MARS_API_URL=http://127.0.0.1:8000
 MARS_API_TOKEN=a-long-random-secret
+MARS_SESSION_SECRET=the-same-random-secret-used-by-the-backend
 ```
 
-Keep these variables server-side. Never use a `NEXT_PUBLIC_*` prefix for the token. The API base URL must point directly to the FastAPI service, not back to the Next.js proxy, or requests will loop. The proxy calls the versioned `/v1/chat` endpoint in both local and Vercel environments.
+Generate the session secret with `openssl rand -hex 32`, then set the exact same value
+in the FastAPI service environment and the Next.js server environment. The dashboard sets
+a signed HttpOnly, SameSite=Strict cookie; JavaScript cannot read the cookie or the signing
+secret. Keep these variables server-side. Never use a `NEXT_PUBLIC_*` prefix for the token. The API base URL must point directly to the FastAPI service, not back to the Next.js proxy, or requests will loop. The proxy calls the versioned `/v1/chat` endpoint in both local and Vercel environments.
 
 ### Run a live research smoke test
 
