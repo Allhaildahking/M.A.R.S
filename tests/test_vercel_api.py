@@ -1,14 +1,16 @@
 import hashlib
 import hmac
+import importlib
 import time
 
 from fastapi.testclient import TestClient
 
-from api import index as vercel_api
 from mars.api import app as canonical_app
 from mars.api import create_app
 from mars.core import Mars, Message
 
+
+vercel_api = importlib.import_module("api.index")
 
 SESSION_SECRET = "test-session-secret-" + ("s" * 32)
 
