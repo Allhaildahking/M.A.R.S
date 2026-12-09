@@ -69,10 +69,19 @@ container is replaced.
 
 This SQLite option is for a **single backend instance** with a persistent disk. Do not
 share the SQLite file across multiple instances; use a managed PostgreSQL database for
-multi-instance scaling. Conversation IDs are session identifiers, not user accounts or
-an authorization boundary. Keep the current single-user/private deployment model until
-per-user session isolation is implemented. This change does not add sign-in, sign-up,
-or deploy any storage configuration.
+multi-instance scaling.
+
+The browser proxy issues a signed, HttpOnly, SameSite=Strict session cookie. The API verifies
+the HMAC and expiry, scopes conversation IDs to that browser session, and enforces per-session
+and per-IP sliding-window quotas. Limits are 12 requests/minute and 120/day per session, plus
+30/minute and 600/day per IP. The limiter is process-local and bounded; use one backend process
+until a shared rate-limit store such as Redis is configured. The Vercel frontend supplies its
+edge-provided `x-vercel-forwarded-for` value for the IP bucket. If self-hosting, use a trusted
+ingress-overwritten client-IP header instead.
+
+These are anonymous browser sessions, not user accounts. They do not provide sign-in,
+identity recovery, or cross-device sync. Set the same random `MARS_SESSION_SECRET` (at least
+32 random bytes) in the FastAPI and Next.js server environments.
 
 ## Identity and response contract
 
@@ -105,9 +114,11 @@ The API reads settings from environment variables. To load the values from the `
 uvicorn mars.api:app --env-file .env --host 127.0.0.1 --port 8000
 ```
 
-Alternatively, export `GEMINI_API_KEY` and `MARS_API_TOKEN` in your shell before starting Uvicorn. On Windows PowerShell, you can set `$env:GEMINI_API_KEY` and `$env:MARS_API_TOKEN` first, then run the same command without `--env-file .env` if you do not want to load the file.
+Alternatively, export `GEMINI_API_KEY`, `MARS_API_TOKEN`, and `MARS_SESSION_SECRET` in your shell before starting Uvicorn. On Windows PowerShell, you can set `$env:GEMINI_API_KEY` and `$env:MARS_API_TOKEN` first, then run the same command without `--env-file .env` if you do not want to load the file.
 
-When running `uvicorn mars.api:app` locally, the health endpoint is `/health` and chat is served at `/v1/chat`. Both require the API token for chat requests as appropriate. On Vercel, the public health endpoint is `/api/health`; the API service also exposes `/v1/chat` so the dashboard proxy can use the same versioned chat path in both environments. Do not put `MARS_API_TOKEN` in a `NEXT_PUBLIC_*` variable or browser-side code.
+When running `uvicorn mars.api:app` locally, the health endpoint is `/health` and chat is served at `/v1/chat`. Both require the API token for chat requests as appropriate. On Vercel, the public health endpoint is `/api/health`; the API service also exposes `/v1/chat` so the dashboard proxy can use the same versioned chat path in both environments. Set the same `MARS_SESSION_SECRET` in both the backend and Next.js server environments.
+Generate it with `openssl rand -hex 32`. Do not put either secret in a `NEXT_PUBLIC_*`
+variable or browser-side code.
 
 ### Run tests and inspect coverage
 
