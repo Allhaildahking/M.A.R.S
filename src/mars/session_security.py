@@ -14,10 +14,18 @@ def verify_session_token(token: str, secret: str) -> str | None:
     """Return the opaque session ID only when its HMAC signature is valid."""
     if len(secret) < 32 or len(token) > 160:
         return None
-    session_id, separator, signature = token.partition(".")
-    if not separator or len(session_id) != 64 or len(signature) != 64:
+    parts = token.split(".")
+    if len(parts) != 3:
         return None
-    expected = hmac.new(secret.encode(), session_id.encode(), hashlib.sha256).hexdigest()
+    session_id, expiry_text, signature = parts
+    if len(session_id) != 64 or not expiry_text.isdigit() or len(signature) != 64:
+        return None
+    expires_at = int(expiry_text)
+    now = int(time.time())
+    if expires_at <= now or expires_at > now + 30 * 86400 + 60:
+        return None
+    signed_value = f"{session_id}.{expiry_text}".encode()
+    expected = hmac.new(secret.encode(), signed_value, hashlib.sha256).hexdigest()
     return session_id if hmac.compare_digest(signature, expected) else None
 
 
