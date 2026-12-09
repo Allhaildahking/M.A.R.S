@@ -18,6 +18,7 @@ from .config import settings
 from .conversation import SQLiteConversationStore
 from .core import Mars, Message
 from .providers import GeminiProvider
+from .session_security import ChatRateLimiter, scoped_conversation_id, verify_session_token
 from .tools import (
     ToolPermission,
     ToolRegistry,
@@ -85,10 +86,19 @@ def _build_mars() -> Mars:
     )
 
 
-def create_app(*, mars: Mars | None = None, api_token: str | None = None) -> FastAPI:
-    """Create the API app. Inject a Mars instance and token for tests."""
+def create_app(
+    *,
+    mars: Mars | None = None,
+    api_token: str | None = None,
+    session_secret: str | None = None,
+) -> FastAPI:
+    """Create the API app. Inject a Mars instance and secrets for tests."""
     app = FastAPI(title="M.A.R.S. API", version="0.2.0", docs_url=None, redoc_url=None)
     expected_token = api_token if api_token is not None else settings.api_token
+    expected_session_secret = (
+        session_secret if session_secret is not None else settings.session_secret
+    )
+    rate_limiter = ChatRateLimiter()
     engine = mars
 
     def get_engine() -> Mars:
@@ -117,7 +127,39 @@ def create_app(*, mars: Mars | None = None, api_token: str | None = None) -> Fas
             )
 
     @app.post("/v1/chat", response_model=ChatResponse)
-    def chat(payload: ChatRequest, _: None = Depends(authorize)) -> ChatResponse:
+    def chat(
+        payload: ChatRequest,
+        _: None = Depends(authorize),
+        session_token: str | None = Header(default=None, alias="X-MARS-Session"),
+        client_ip: str | None = Header(default=None, alias="X-MARS-Client-IP"),
+    ) -> ChatResponse:
+        if not expected_session_secret or len(expected_session_secret) < 32:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Anonymous chat sessions are not configured.",
+            )
+        session_id = verify_session_token(session_token or "", expected_session_secret)
+        if session_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="A valid browser session is required.",
+            )
+        allowed, retry_after = rate_limiter.check(
+            session_id,
+            (client_ip or "unknown")[:128],
+        )
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Chat rate limit reached. Please wait before sending another message.",
+                headers={"Retry-After": str(retry_after)},
+            )
+        public_conversation_id = payload.conversation_id or secrets.token_urlsafe(24)
+        scoped_id = scoped_conversation_id(
+            expected_session_secret,
+            session_id,
+            public_conversation_id,
+        )
         mode_instruction = (
             "You are in Standard Mode. Keep the experience approachable. Give the useful answer "
             "first, explain technical details only when they help, and do not expose internal "
@@ -130,21 +172,14 @@ def create_app(*, mars: Mars | None = None, api_token: str | None = None) -> Fas
         )
         try:
             engine = get_engine()
-            if payload.conversation_id:
-                conversation = engine.conversations.get_or_create(payload.conversation_id)
-                # The browser can restore a transcript after a server restart. Seed only a
-                # genuinely empty backend session; never trust client history over live state.
-                if not conversation.messages and payload.history:
-                    for item in payload.history:
-                        conversation.add(Message(role=item.role, content=item.content))
-            restored_history = (
-                [Message(role=item.role, content=item.content) for item in payload.history]
-                if not payload.conversation_id else None
-            )
+            conversation = engine.conversations.get_or_create(scoped_id)
+            # Seed only an empty, session-scoped conversation after a backend restart.
+            if not conversation.messages and payload.history:
+                for item in payload.history:
+                    conversation.add(Message(role=item.role, content=item.content))
             answer = engine.respond(
                 payload.message,
-                history=restored_history,
-                conversation_id=payload.conversation_id,
+                conversation_id=scoped_id,
                 allowed_permissions={ToolPermission.READ},
                 extra_system_instructions=mode_instruction,
             )
@@ -156,7 +191,7 @@ def create_app(*, mars: Mars | None = None, api_token: str | None = None) -> Fas
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="MARS could not complete the request. Check server logs.",
             ) from exc
-        return ChatResponse(answer=answer, conversation_id=payload.conversation_id)
+        return ChatResponse(answer=answer, conversation_id=public_conversation_id)
 
     app.include_router(build_voice_router(get_engine))
     app.include_router(build_voice_status_router())
