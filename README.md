@@ -321,7 +321,7 @@ The repository includes a multi-service Vercel configuration:
 6. Set `MARS_API_URL` on the frontend service to the direct URL of the FastAPI service, not the public frontend URL.
 7. Deploy, then check `/api/health` on the public deployment URL and send a test message through the dashboard.
 
-The health endpoint confirms that the API service starts. It does not verify that Gemini credentials work. Without `GEMINI_API_KEY`, the API uses the deterministic echo provider for basic connectivity checks.
+The health endpoint confirms that the API service starts; it does not verify that model credentials work. `GEMINI_API_KEY` is required for live chat responses. If it is missing, the chat endpoint returns a configuration error rather than silently substituting a fake model response.
 
 The dashboard's server route proxies chat requests to the FastAPI service and keeps the bearer token out of browser code. Configure `MARS_API_URL` to the direct backend service URL and `MARS_API_TOKEN` as server-side environment variables for the frontend service. The backend must have the same token configured. Do not point `MARS_API_URL` at the public frontend URL, which can create a proxy loop. The Vercel rewrite routes public `/api/chat` through the frontend proxy and other `/api/*` endpoints, including `/api/health`, to FastAPI. The proxy uses the versioned `/v1/chat` route on the backend service.
 
