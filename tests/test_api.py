@@ -1,15 +1,17 @@
 import hashlib
 import hmac
+import importlib
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from mars import api as api_module
 from mars.api import _build_mars, _build_tool_registry, create_app
 from mars.config import Settings
 from mars.core import Mars
 from mars.providers import EchoProvider, OpenAICompatibleProvider
 from mars.session_security import scoped_conversation_id
+
+api_module = importlib.import_module("mars.api")
 
 
 SESSION_SECRET = "test-session-secret-that-is-at-least-32-bytes"
