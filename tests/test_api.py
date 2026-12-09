@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import importlib
+import time
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
@@ -17,8 +18,11 @@ api_module = importlib.import_module("mars.api")
 SESSION_SECRET = "test-session-secret-that-is-at-least-32-bytes"
 
 
-def session_token(session_id: str = "a" * 64) -> str:
-    expires_at = str(int(__import__("time").time()) + 30 * 86400)
+def session_token(
+    session_id: str = "a" * 64,
+    expires_at: int | None = None,
+) -> str:
+    expires_at = str(expires_at or int(time.time()) + 30 * 86400)
     signed_value = f"{session_id}.{expires_at}"
     signature = hmac.new(
         SESSION_SECRET.encode(),
@@ -225,12 +229,21 @@ def test_chat_rejects_missing_or_invalid_signed_browser_session() -> None:
         json={"message": "Hello", "conversation_id": "private-chat"},
         headers={
             "Authorization": "Bearer test-token",
-            "X-MARS-Session": "a" * 64 + "." + "0" * 64,
+            "X-MARS-Session": "a" * 64 + "." + "0" * 64 + "." + "0" * 64,
+        },
+    )
+    expired = client.post(
+        "/v1/chat",
+        json={"message": "Hello", "conversation_id": "private-chat"},
+        headers={
+            "Authorization": "Bearer test-token",
+            "X-MARS-Session": session_token(expires_at=int(time.time()) - 1),
         },
     )
 
     assert missing.status_code == 401
     assert forged.status_code == 401
+    assert expired.status_code == 401
 
 
 def test_browser_conversation_ids_are_isolated_between_signed_sessions() -> None:
