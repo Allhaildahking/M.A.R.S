@@ -22,7 +22,7 @@ function isValidSession(value: string | undefined, secret: string): value is str
   if (!value || value.length > 180) return false;
   const [sessionId, expiryText, signature, extra] = value.split(".");
   if (extra !== undefined || !/^[a-f0-9]{64}$/.test(sessionId || "") ||
-      !/^\\d{10}$/.test(expiryText || "") || !/^[a-f0-9]{64}$/.test(signature || "")) {
+      !/^\d{10}$/.test(expiryText || "") || !/^[a-f0-9]{64}$/.test(signature || "")) {
     return false;
   }
   const expiresAt = Number(expiryText);
