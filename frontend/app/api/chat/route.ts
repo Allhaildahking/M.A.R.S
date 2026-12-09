@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "A same-origin request is required." }, { status: 403 });
   }
   try {
-    if (new URL(origin).host !== host) {
+    if (new URL(origin).host.toLowerCase() !== host.toLowerCase()) {
       return NextResponse.json({ error: "Cross-origin requests are not allowed." }, { status: 403 });
     }
   } catch {
@@ -119,10 +119,11 @@ export async function POST(request: NextRequest) {
   }
 
   const existingToken = request.cookies.get(SESSION_COOKIE)?.value;
-  const isNewSession = !isValidSession(existingToken, sessionSecret);
-  const sessionToken = isNewSession
-    ? signSession(randomBytes(32).toString("hex"), sessionSecret)
-    : existingToken;
+  const validExistingToken = isValidSession(existingToken, sessionSecret);
+  const isNewSession = !validExistingToken;
+  const sessionToken = validExistingToken
+    ? existingToken
+    : signSession(randomBytes(32).toString("hex"), sessionSecret);
 
   const mode = body.mode === "dev" ? "dev" : "standard";
   const forwardedFor = request.headers.get("x-real-ip") ||
