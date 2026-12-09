@@ -54,7 +54,10 @@ class _ReadableHTML(HTMLParser):
         if self._in_title:
             self.title_parts.append(value)
         if not self._ignored_depth:
-            self.text_pardef _resolve_public_address(hostname: str, port: int) -> str:
+            self.text_parts.append(value)
+
+
+def _resolve_public_address(hostname: str, port: int) -> str:
     """Resolve a hostname and return a public IP that the socket will connect to."""
     normalized = hostname.strip("[]").rstrip(".").lower()
     if normalized == "localhost" or normalized.endswith((".localhost", ".local")):
@@ -135,9 +138,6 @@ class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
             request,
             context=self._context,
         )
-
-
-   return parsed
 
 
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
