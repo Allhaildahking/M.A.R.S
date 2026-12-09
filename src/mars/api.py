@@ -11,7 +11,7 @@ import logging
 import secrets
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi import Depends, FastAPI, Header, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 
 from .config import settings
@@ -147,7 +147,6 @@ def create_app(
     @app.post("/v1/chat", response_model=ChatResponse)
     def chat(
         payload: ChatRequest,
-        request: Request,
         _: None = Depends(authorize),
         session_token: str | None = Header(default=None, alias="X-MARS-Session"),
         client_ip: str | None = Header(default=None, alias="X-MARS-Client-IP"),
@@ -198,13 +197,8 @@ def create_app(
                 if not conversation.messages and payload.history:
                     for item in payload.history:
                         conversation.add(Message(role=item.role, content=item.content))
-            restored_history = (
-                [Message(role=item.role, content=item.content) for item in payload.history]
-                if not scoped_id else None
-            )
             answer = engine.respond(
                 payload.message,
-                history=restored_history,
                 conversation_id=scoped_id,
                 allowed_permissions={ToolPermission.READ},
                 extra_system_instructions=mode_instruction,
