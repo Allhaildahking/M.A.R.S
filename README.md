@@ -49,8 +49,11 @@ that a public multi-user deployment is safe or production-ready.
   not account authentication; there is no sign-in, identity recovery, or cross-device sync.
 - **Chat quotas:** the API enforces per-session and per-client-IP sliding-window limits
   (12 requests/minute and 120/day per session; 30/minute and 600/day per IP). The limiter is
-  process-local. Run one backend instance for these limits to be consistent; multi-instance
-  deployments need a shared rate-limit store such as Redis and trusted edge-level rate limiting.
+  process-local. The Vercel frontend uses its edge-provided `x-vercel-forwarded-for` value
+  for the IP bucket. If self-hosting, replace this with a client-IP header overwritten by a
+  trusted ingress; never trust a caller-supplied `X-Real-IP` or leftmost `X-Forwarded-For`.
+  Run one backend instance for consistent limits; multi-instance deployments need a shared
+  rate-limit store such as Redis and trusted edge-level rate limiting.
 - **Deployment safety:** keep the backend private behind the Next.js proxy. Use a strong
   `MARS_API_TOKEN` and the same random `MARS_SESSION_SECRET` (at least 32 random bytes)
   in both server environments. The session secret must never use a `NEXT_PUBLIC_*` variable.
