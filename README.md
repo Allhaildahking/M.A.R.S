@@ -22,7 +22,7 @@ Core principles:
 ## Implemented capabilities
 
 - Structured model-driven tool loop with permission enforcement
-- Long-term memory and bounded short-term conversation sessions (500-session cap, 2-hour idle expiry, least-recently-used eviction, 120-message transcript cap)
+- Bounded short-term conversation sessions (500-session cap, 2-hour idle expiry, least-recently-used eviction, 120-message transcript cap); memory components exist but are not wired into the default API runtime
 - Conversation-aware context compaction that preserves recent turns, older topic references, and explicit user corrections (pinned across transcript eviction)
 - Browser transcript restoration after backend session loss, with server-side conversation state taking precedence when available
 - Shared web/voice reasoning and continuity policy, with bounded voice transcript retention
@@ -36,7 +36,23 @@ Core principles:
 - Validated task-plan drafting with dependency and cycle checks
 - Default API capability registry exposes research and task-planning tools to both web and voice
   interfaces under the same read-only permission boundary
-- Persistent task-plan lifecycle with dependency readiness, explicit approval gates, and step status tracking; lifecycle updates never execute external actions
+- Standalone SQLite task-plan storage supports dependency readiness, explicit approval gates, and step status tracking; these lifecycle operations are not yet exposed by the default API tool registry
+
+## Runtime wiring status
+
+The default FastAPI runtime currently connects the Gemini provider, bounded conversation
+state, read-only web research, and task-plan drafting. Conversation state is in memory unless
+`MARS_CONVERSATION_DB_PATH` points to a persistent SQLite file.
+
+The following repository components are not yet connected to the default chat runtime:
+
+- `MemoryManager` and the SQLite memory store; durable personal memory is not active by default.
+- `TaskPlanStore` lifecycle operations; the registered task tool drafts plans but does not expose
+  list, approve, start, or complete operations through chat.
+- Supabase Auth and the provisioned Postgres schema; there is no account-based identity,
+  cross-device conversation sync, or Supabase-backed persistence yet.
+- Multi-provider model selection; the deployed API currently constructs the Gemini provider.
+  The Gemini fallback is a model fallback within that provider, not a second provider.
 
 ## Chat workspace and conversation continuity
 
@@ -127,7 +143,7 @@ pytest
 pytest --cov=mars --cov-report=term-missing
 ```
 
-CI enforces a minimum of 80% total line coverage. The current measured baseline is 84% across 57 tests, so the threshold is below the observed baseline while still catching meaningful regressions. If the test suite changes substantially, review the threshold rather than lowering it automatically.
+CI enforces a minimum of 80% total line coverage. The measured coverage and test count change as the suite evolves; use the latest successful GitHub Actions run as the source of truth. Do not lower the 80% gate merely to make a failing change pass.
 
 ### Run the dashboard locally
 
@@ -300,7 +316,7 @@ a separate deployment check.
 - Telegram/web interfaces
 - Scheduled workflows
 
-License will be chosen before the first public release.
+Licensing must be confirmed before release: `main` currently contains an MIT `LICENSE`, `licensing/controlled-personal-use` contains a separate restricted-use licence, and this deployment branch has no matching licence file. These terms are not interchangeable; do not assume the repository has one consistent licence until the owner resolves the branches.
 
 ## Deploy the web dashboard and API on Vercel
 
@@ -316,12 +332,12 @@ The repository includes a multi-service Vercel configuration:
 1. Import this repository into Vercel.
 2. In **Project Settings → Build and Deployment**, select **Services** as the framework.
 3. Keep the repository root as the project root so Vercel can read the root `vercel.json` and `requirements.txt`.
-4. Add `GEMINI_API_KEY` as a server-side environment variable on the API service if you want Gemini responses. Never add it to a `NEXT_PUBLIC_*` variable or commit it to Git.
+4. Add `GEMINI_API_KEY` as a server-side environment variable on the API service; it is required for live chat responses. Never add it to a `NEXT_PUBLIC_*` variable or commit it to Git.
 5. Add the same strong, private `MARS_API_TOKEN` to both the API service and the frontend service's server-side environment.
 6. Set `MARS_API_URL` on the frontend service to the direct URL of the FastAPI service, not the public frontend URL.
 7. Deploy, then check `/api/health` on the public deployment URL and send a test message through the dashboard.
 
-The health endpoint confirms that the API service starts. It does not verify that Gemini credentials work. Without `GEMINI_API_KEY`, the API uses the deterministic echo provider for basic connectivity checks.
+The health endpoint confirms that the API service starts; it does not verify that model credentials work. `GEMINI_API_KEY` is required for live chat responses. If it is missing, the chat endpoint returns a configuration error rather than silently substituting a fake model response.
 
 The dashboard's server route proxies chat requests to the FastAPI service and keeps the bearer token out of browser code. Configure `MARS_API_URL` to the direct backend service URL and `MARS_API_TOKEN` as server-side environment variables for the frontend service. The backend must have the same token configured. Do not point `MARS_API_URL` at the public frontend URL, which can create a proxy loop. The Vercel rewrite routes public `/api/chat` through the frontend proxy and other `/api/*` endpoints, including `/api/health`, to FastAPI. The proxy uses the versioned `/v1/chat` route on the backend service.
 
