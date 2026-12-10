@@ -139,7 +139,7 @@ class SupabaseVoiceMemoryStore:
         else:
             combined = "\n".join(part for part in (previous, normalized) if part)
         combined = combined[-_MAX_MEMORY_CHARS:]
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         payload = {
             "caller_hash": caller_hash,
             "memory_text": combined,
