@@ -230,10 +230,18 @@ def test_voice_gateway_caps_spoken_response_length(monkeypatch) -> None:
             "voicePrompt": "Summarize the research.",
             "last": True,
         })
-        reply = websocket.receive_json()
+        replies = []
+        while True:
+            reply = websocket.receive_json()
+            replies.append(reply)
+            if reply["last"]:
+                break
 
-    assert len(reply["token"]) <= 3240
-    assert "I can continue if you'd like." in reply["token"]
+    spoken = "".join(item["token"] for item in replies)
+    assert len(spoken) <= 3240
+    assert "I can continue if you'd like." in spoken
+    assert all(item["last"] is False for item in replies[:-1])
+    assert replies[-1]["last"] is True
 
 
 def test_voice_gateway_rejects_oversized_caller_prompt(monkeypatch) -> None:
