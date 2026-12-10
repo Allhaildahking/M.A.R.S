@@ -12,7 +12,7 @@ import json
 import logging
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -111,7 +111,7 @@ class SupabaseVoiceMemoryStore:
         caller_hash = self._caller_hash(caller_number)
         if caller_hash is None:
             return None
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         query = urlencode({
             "caller_hash": f"eq.{caller_hash}",
             "select": "memory_text",
