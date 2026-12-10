@@ -135,3 +135,9 @@ chunk count, and response character count. These are server-side timings, not me
 caller-perceived audio start. Do not present first-chunk send time as true first-audio latency;
 measure the live call audio separately before publishing latency claims. Logs do not include
 caller numbers, transcripts, or saved memory content.
+
+
+Caller number and caller-approved memory are held only in the bounded in-process session
+context while a call is active. The registry clears both on call end and idle expiry.
+They are never logged. The cross-call note itself is loaded from the private Supabase table
+only when the caller's verified Twilio setup event supplies an E.164 caller number.
