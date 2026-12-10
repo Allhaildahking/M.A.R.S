@@ -124,3 +124,5 @@ html,body{height:100%;overflow:hidden}
 .voice-checklist .check.ok{background:#26392c;color:#9ad0a8}
 .voice-checklist p{margin:4px 0 0;color:#888;font-size:11px;line-height:1.6}
 @media(max-width:760px){.topbar-actions{gap:7px}.call-button{height:32px;padding:0 9px}.voice-dialog{padding:25px 21px}}
+
+.voice-memory-status{margin:11px 0 0!important;text-align:center;color:#8d9a90!important;font-size:11px!important;line-height:1.5}
