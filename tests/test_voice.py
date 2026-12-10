@@ -434,3 +434,14 @@ def test_voice_session_caller_and_memory_context_expires_with_session() -> None:
     assert sessions.prune(now=5) == 1
     assert sessions.get_caller_number("expiring-context") is None
     assert sessions.get_memory_text("expiring-context") is None
+
+
+def test_voice_session_reconnect_preserves_active_caller_context() -> None:
+    sessions = VoiceSessionRegistry()
+    assert sessions.start("reconnecting-context", now=0)
+    sessions.set_caller_number("reconnecting-context", "+14155550123")
+    sessions.set_memory_text("reconnecting-context", "Prefers concise answers.")
+
+    assert sessions.start("reconnecting-context", now=10) is True
+    assert sessions.get_caller_number("reconnecting-context") == "+14155550123"
+    assert sessions.get_memory_text("reconnecting-context") == "Prefers concise answers."
