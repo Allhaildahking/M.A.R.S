@@ -34,6 +34,11 @@ def build_voice_status_router() -> APIRouter:
         )
         phone_number = os.getenv("TWILIO_PHONE_NUMBER", "").strip()
         phone_number_valid = bool(re.fullmatch(r"\+[1-9]\d{7,14}", phone_number))
+        memory_configured = bool(
+            os.getenv("MARS_SUPABASE_URL", "").strip().startswith("https://")
+            and os.getenv("MARS_SUPABASE_SERVICE_ROLE_KEY", "").strip()
+            and len(os.getenv("MARS_SESSION_SECRET", "").strip()) >= 32
+        )
         ready = token_configured and public_url_valid and phone_number_valid
         return {
             "ok": True,
@@ -43,6 +48,7 @@ def build_voice_status_router() -> APIRouter:
             "public_base_url_valid": public_url_valid,
             "phone_number_configured": phone_number_valid,
             "phone_number": phone_number if phone_number_valid else None,
+            "memory_configured": memory_configured,
         }
 
     return router
