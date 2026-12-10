@@ -59,7 +59,9 @@ the underlying value.
 - The current conversation store is in-process, capped at 500 sessions with a 2-hour
   idle expiry and least-recently-used eviction. A Render restart loses active call
   history. Multiple instances do not share conversation state.
-- Responses are returned as a single final text token, not incremental speech chunks.
+- Completed model responses are split into bounded sentence-sized Twilio TTS messages.
+  Gemini generation itself is not streamed yet, so first-audio latency still includes
+  the full model-generation time.
 - A live call is still required to verify Twilio account eligibility, number settings,
   speech recognition, synthesis, interruptions, and end-to-end latency.
 - Keep the PR in draft until CI and a real call both pass. Do not merge solely because
@@ -102,3 +104,40 @@ Both interfaces currently grant only `ToolPermission.READ`. Any future write or
 execution capability must have a separate permission boundary, explicit approval,
 and its own tests. A plan step marked as requiring approval is not itself an
 authorization to execute that step.
+
+
+## Caller-approved memory
+
+When configured, voice memory stores only notes explicitly requested with "remember that" or "remember this:". A caller can delete the saved note by saying "forget my saved memory". Notes expire after 90 days. Caller phone numbers are HMACed with `MARS_SESSION_SECRET`; the raw number and call transcript are not stored in the memory table.
+
+Required server-side variables:
+- `MARS_SUPABASE_URL`
+- `MARS_SUPABASE_SECRET_KEY (or the legacy MARS_SUPABASE_SERVICE_ROLE_KEY)`
+
+The service-role key is never exposed to the browser. If it is absent, M.A.R.S. disables cross-call memory and continues to handle calls without saving notes.
+
+
+## Caller-approved memory
+
+When configured, voice memory stores only notes explicitly requested with "remember that" or "remember this:". A caller can delete the saved note by saying "forget my saved memory". Notes expire after 90 days. Caller phone numbers are HMACed with `MARS_SESSION_SECRET`; the raw number and call transcript are not stored in the memory table.
+
+Required server-side variables:
+- `MARS_SUPABASE_URL`
+- `MARS_SUPABASE_SECRET_KEY (or the legacy MARS_SUPABASE_SERVICE_ROLE_KEY)`
+
+The service-role key is never exposed to the browser. If it is absent, M.A.R.S. disables cross-call memory and continues to handle calls without saving notes.
+
+
+## Voice latency observability
+
+Each completed turn logs generation time, time to the first Twilio text chunk, total send time,
+chunk count, and response character count. These are server-side timings, not measured
+caller-perceived audio start. Do not present first-chunk send time as true first-audio latency;
+measure the live call audio separately before publishing latency claims. Logs do not include
+caller numbers, transcripts, or saved memory content.
+
+
+Caller number and caller-approved memory are held only in the bounded in-process session
+context while a call is active. The registry clears both on call end and idle expiry.
+They are never logged. The cross-call note itself is loaded from the private Supabase table
+only when the caller's verified Twilio setup event supplies an E.164 caller number.

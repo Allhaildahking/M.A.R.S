@@ -99,3 +99,30 @@ html,body{height:100%;overflow:hidden}
   .history-delete{opacity:1}
 }
 @media(prefers-reduced-motion:reduce){.conversation.has-messages{scroll-behavior:auto}}
+
+
+/* Voice calling */
+.topbar-actions{display:flex;align-items:center;gap:10px}
+.call-button{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;border:1px solid #454545;border-radius:9px;background:#242424;color:#d6d6d6;font-size:12px;transition:background .16s ease,border-color .16s ease}
+.call-button:hover{background:#303030;border-color:#666}
+.call-button.ready{border-color:#486b55;color:#d7eadc;background:#1d2a22}
+.call-button-icon{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;line-height:1}
+.voice-dialog-backdrop{position:fixed;inset:0;z-index:30;display:grid;place-items:center;padding:20px;background:#0009;backdrop-filter:blur(5px)}
+.voice-dialog{position:relative;width:min(100%,410px);padding:30px;border:1px solid #414141;border-radius:18px;background:#202020;box-shadow:0 24px 80px #0009}
+.voice-dialog-close{position:absolute;right:14px;top:12px;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:#aaa;font-size:22px}
+.voice-dialog-close:hover{background:#303030;color:#fff}
+.voice-dialog-icon{display:grid;place-items:center;width:43px;height:43px;margin-bottom:18px;border:1px solid #454545;border-radius:13px;background:#292929;color:#d8e8dc}.voice-dialog-icon svg{width:21px;height:21px}
+.voice-dialog h2{margin:0;font:600 22px/1.3 var(--heading);letter-spacing:-.04em}
+.voice-dialog>p{margin:10px 0 20px;color:#aaa;font-size:13px;line-height:1.7}
+.voice-number{margin:18px 0 10px;padding:14px;border:1px solid #3c3c3c;border-radius:10px;background:#191919;text-align:center;font:600 18px var(--heading);letter-spacing:.04em}
+.voice-call-link{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:44px;border-radius:10px;background:#e8eee9;color:#17221a;text-decoration:none;font-weight:700;font-size:13px}
+.voice-call-link:hover{background:#fff}
+.voice-dialog-footnote{display:block;margin-top:18px;color:#777;font-size:10px;line-height:1.5}
+.voice-checklist{display:grid;gap:11px;padding:15px;border:1px solid #383838;border-radius:11px;background:#191919}
+.voice-checklist>div{display:flex;align-items:center;gap:9px;color:#ccc;font-size:12px}
+.voice-checklist .check{display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#343434;color:#aaa;font-size:11px}
+.voice-checklist .check.ok{background:#26392c;color:#9ad0a8}
+.voice-checklist p{margin:4px 0 0;color:#888;font-size:11px;line-height:1.6}
+@media(max-width:760px){.topbar-actions{gap:7px}.call-button{height:32px;padding:0 9px}.voice-dialog{padding:25px 21px}}
+
+.voice-memory-status{margin:11px 0 0!important;text-align:center;color:#8d9a90!important;font-size:11px!important;line-height:1.5}

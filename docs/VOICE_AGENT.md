@@ -67,9 +67,10 @@ Do not move the PR out of draft until the automated checks pass and this checkli
 
 - The Twilio Conversation Relay `sessionId` is used as the M.A.R.S. conversation ID.
 - Only final caller prompts (`last: true`) are sent to the reasoning engine.
-- Caller interruption events are logged; Twilio itself stops the current TTS playback.
-- Each model response is returned as one final text token. Token streaming is a later
-  latency improvement, not part of the first working-call milestone.
+- Caller interruption events stop Twilio TTS playback, and the heard prefix from `utteranceUntilInterrupt` is retained in conversation context so M.A.R.S. does not assume the caller heard the rest.
+- Completed model responses are split into bounded sentence-sized Twilio TTS messages so
+  playback can begin in chunks. Gemini generation itself is not streamed yet; measure
+  first-audio latency before claiming token-level streaming.
 - Web research remains read-only. No trading, messaging, account changes, or other
   external actions are exposed through the voice interface.
 - The adapter enables Twilio automatic WebSocket reconnection. Session continuity
@@ -90,3 +91,24 @@ ruff format --check .
 Before connecting a live number, verify the service's `/health` endpoint, the
 Twilio signature checks, the incoming-call TwiML, and a full live call. Keep the
 voice service running during judging.
+
+
+## Caller-consented cross-call memory
+
+When Supabase voice memory is configured, callers can explicitly say **remember that ...** or **remember this: ...** to save a short note for later calls. M.A.R.S. does not retain call transcripts or infer permission to remember facts. Callers can say **forget my saved memory** to delete the note. Memory expires after 90 days.
+
+The Twilio setup event provides the caller's `from` number. M.A.R.S. validates its E.164 format, derives an HMAC-SHA256 identity using `MARS_SESSION_SECRET`, and stores only that digest with the caller-approved note. The raw phone number is never written to the database. If caller ID is withheld or storage is not configured, cross-call memory is unavailable.
+
+Configure `MARS_SUPABASE_URL` and `MARS_SUPABASE_SECRET_KEY (or the legacy MARS_SUPABASE_SERVICE_ROLE_KEY)` on the FastAPI service. The service-role key must remain server-side; never add it to a `NEXT_PUBLIC_*` variable, frontend bundle, repository, or client request. The dedicated `voice_call_memories` table has RLS enabled and grants no access to `anon` or `authenticated`.
+
+
+## Caller-consented cross-call memory
+
+When Supabase voice memory is configured, callers can explicitly say **remember that ...** or **remember this: ...** to save a short note for later calls. M.A.R.S. does not retain call transcripts or infer permission to remember facts. Callers can say **forget my saved memory** to delete the note. Memory expires after 90 days.
+
+The Twilio setup event provides the caller's `from` number. M.A.R.S. validates its E.164 format, derives an HMAC-SHA256 identity using `MARS_SESSION_SECRET`, and stores only that digest with the caller-approved note. The raw phone number is never written to the database. If caller ID is withheld or storage is not configured, cross-call memory is unavailable.
+
+Configure `MARS_SUPABASE_URL` and `MARS_SUPABASE_SECRET_KEY (or the legacy MARS_SUPABASE_SERVICE_ROLE_KEY)` on the FastAPI service. The service-role key must remain server-side; never add it to a `NEXT_PUBLIC_*` variable, frontend bundle, repository, or client request. The dedicated `voice_call_memories` table has RLS enabled and grants no access to `anon` or `authenticated`.
+
+
+**Privacy boundary:** caller ID is a convenience association, not strong authentication. A shared or spoofed caller ID could expose the saved note to another caller. Never store passwords, access codes, financial account details, health records, or other sensitive information. The keyword filter is a guardrail, not a complete sensitive-data detector. This feature must never be used for access control or account recovery.

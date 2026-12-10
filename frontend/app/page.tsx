@@ -4,6 +4,14 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import MarkdownText from "../components/markdown-text";
 
 type Mode = "standard" | "dev";
+type VoiceStatus = {
+  ready: boolean;
+  phone_number: string | null;
+  phone_number_configured: boolean;
+  twilio_auth_token_configured: boolean;
+  public_base_url_valid: boolean;
+  memory_configured: boolean;
+};
 type Message = { role: "user" | "assistant"; content: string };
 type ChatEntry = {
   id: string;
@@ -67,6 +75,109 @@ function validMessages(value: unknown): value is Message[] {
   );
 }
 
+function PhoneIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.9.33 1.78.62 2.63a2 2 0 0 1-.45 2.11L8 9.73a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.85.29 1.73.5 2.63.62A2 2 0 0 1 22 16.92z" />
+    </svg>
+  );
+}
+
+type VoiceDialogProps = {
+  open: boolean;
+  onClose: () => void;
+  status: VoiceStatus | null;
+};
+
+function VoiceDialog({ open, onClose, status }: VoiceDialogProps) {
+  if (!open) return null;
+  const ready = Boolean(status?.ready && status.phone_number);
+
+  return (
+    <div className="voice-dialog-backdrop" role="presentation" onClick={onClose}>
+      <section
+        className="voice-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="voice-dialog-title"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <button
+          className="voice-dialog-close"
+          onClick={onClose}
+          aria-label="Close voice details"
+        >
+          ×
+        </button>
+        <div className="voice-dialog-icon"><PhoneIcon /></div>
+        <h2 id="voice-dialog-title">Talk to M.A.R.S.</h2>
+        <p>
+          Use a real phone call for hands-free research and conversation.
+          M.A.R.S. Voice is powered by Twilio Conversation Relay.
+        </p>
+        {ready && status?.phone_number ? (
+          <>
+            <div className="voice-number">{status.phone_number}</div>
+            <a className="voice-call-link" href={`tel:${status.phone_number}`}>
+              Call M.A.R.S. <span>↗</span>
+            </a>
+            <p className="voice-memory-status">
+              {status.memory_configured
+                ? "Memory settings are present; database access is not yet verified."
+                : "Cross-call memory is not enabled on this service yet."}
+            </p>
+          </>
+        ) : (
+          <div className="voice-checklist">
+            <div>
+              <span className={status?.twilio_auth_token_configured ? "check ok" : "check"}>
+                {status?.twilio_auth_token_configured ? "✓" : "·"}
+              </span>
+              Twilio authentication
+            </div>
+            <div>
+              <span className={status?.public_base_url_valid ? "check ok" : "check"}>
+                {status?.public_base_url_valid ? "✓" : "·"}
+              </span>
+              Public HTTPS voice endpoint
+            </div>
+            <div>
+              <span className={status?.phone_number_configured ? "check ok" : "check"}>
+                {status?.phone_number_configured ? "✓" : "·"}
+              </span>
+              Verified Twilio phone number
+            </div>
+            <div>
+              <span className={status?.memory_configured ? "check ok" : "check"}>
+                {status?.memory_configured ? "✓" : "·"}
+              </span>
+              Caller-approved cross-call memory
+            </div>
+            <p>
+              {status
+                ? "Voice calling is not fully configured yet. Complete the missing server settings to enable calls."
+                : "Voice status is unavailable. The API may be offline or the status route could not be reached."}
+            </p>
+          </div>
+        )}
+        <span className="voice-dialog-footnote">
+          Calls use your phone network and may incur carrier charges.
+        </span>
+      </section>
+    </div>
+  );
+}
+
 export default function HomePage() {
   const [mode, setMode] = useState<Mode>("standard");
   const [prompt, setPrompt] = useState("");
@@ -77,6 +188,8 @@ export default function HomePage() {
   const [sending, setSending] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [apiStatus, setApiStatus] = useState<"checking" | "connected" | "disconnected">("checking");
+  const [voiceStatus, setVoiceStatus] = useState<VoiceStatus | null>(null);
+  const [voicePanelOpen, setVoicePanelOpen] = useState(false);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const conversationRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
@@ -150,6 +263,17 @@ export default function HomePage() {
       })
       .then((payload) => { if (active) setApiStatus(payload.status === "ok" ? "connected" : "disconnected"); })
       .catch(() => { if (active) setApiStatus("disconnected"); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/voice/health", { cache: "no-store" })
+      .then((response) => response.json())
+      .then((payload) => {
+        if (active && payload && typeof payload.ready === "boolean") setVoiceStatus(payload as VoiceStatus);
+      })
+      .catch(() => { if (active) setVoiceStatus(null); });
     return () => { active = false; };
   }, []);
 
@@ -277,6 +401,7 @@ export default function HomePage() {
         </div>
       </aside>
 
+      <VoiceDialog open={voicePanelOpen} onClose={() => setVoicePanelOpen(false)} status={voiceStatus} />
       <section className="chat-area">
         <header className="topbar">
           <div className="mobile-brand">
@@ -284,6 +409,14 @@ export default function HomePage() {
             <span className="brand-mark">M</span> M.A.R.S.
           </div>
           <div className="topbar-actions">
+            <button
+              className={voiceStatus?.ready && voiceStatus.phone_number ? "call-button ready" : "call-button"}
+              onClick={() => setVoicePanelOpen(true)}
+              aria-haspopup="dialog"
+            >
+              <span className="call-button-icon"><PhoneIcon /></span>
+              <span>Call</span>
+            </button>
             <button className="top-new-chat" onClick={newChat}>＋ <span>New chat</span></button>
             <div className="mode-picker" aria-label="Choose mode">
               <button className={mode === "standard" ? "mode-option selected" : "mode-option"} onClick={() => setMode("standard")}>Standard</button>

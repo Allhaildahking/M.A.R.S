@@ -7,7 +7,7 @@ from mars.api import create_app
 from mars.conversation import Conversation
 from mars.core import Mars, Message
 from mars.providers import EchoProvider
-from mars.voice import VoiceSessionRegistry
+from mars.voice import VoiceSessionRegistry, _split_spoken_text
 
 
 def signed_headers(url: str, token: str = "test-twilio-token") -> dict[str, str]:
@@ -93,7 +93,10 @@ def test_interrupt_removes_unheard_assistant_turn(monkeypatch) -> None:
         websocket.receive_json()
 
     history = engine.conversations.get("interrupted-session").messages
-    assert [message.role for message in history] == ["user", "user", "assistant"]
+    assert [message.role for message in history] == [
+        "user", "assistant", "user", "assistant"
+    ]
+    assert history[1].content == "MARS received"
 
 
 
@@ -230,10 +233,18 @@ def test_voice_gateway_caps_spoken_response_length(monkeypatch) -> None:
             "voicePrompt": "Summarize the research.",
             "last": True,
         })
-        reply = websocket.receive_json()
+        replies = []
+        while True:
+            reply = websocket.receive_json()
+            replies.append(reply)
+            if reply["last"]:
+                break
 
-    assert len(reply["token"]) <= 3240
-    assert "I can continue if you'd like." in reply["token"]
+    spoken = "".join(item["token"] for item in replies)
+    assert len(spoken) <= 3240
+    assert "I can continue if you'd like." in spoken
+    assert all(item["last"] is False for item in replies[:-1])
+    assert replies[-1]["last"] is True
 
 
 def test_voice_gateway_rejects_oversized_caller_prompt(monkeypatch) -> None:
@@ -352,3 +363,85 @@ def test_websocket_signature_includes_query_string(monkeypatch) -> None:
         reply = websocket.receive_json()
 
     assert "Signed query is accepted." in reply["token"]
+
+
+def test_spoken_text_is_chunked_at_sentence_boundaries() -> None:
+    chunks = _split_spoken_text(
+        "First sentence. Second sentence is longer. Third sentence.",
+        max_chunk_chars=24,
+    )
+    assert chunks == ["First sentence.", "Second sentence is", "longer. Third sentence."]
+
+
+def test_spoken_text_chunks_preserve_all_words_and_limits() -> None:
+    source = " ".join(["important"] * 100)
+    chunks = _split_spoken_text(source, max_chunk_chars=80)
+    assert len(chunks) > 1
+    assert all(len(chunk) <= 80 for chunk in chunks)
+    assert " ".join(chunks) == source
+
+
+def test_voice_websocket_marks_only_final_tts_chunk_as_last(monkeypatch) -> None:
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "test-twilio-token")
+    monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://voice.example.test")
+    url = "wss://voice.example.test/voice/ws"
+    headers = signed_headers(url)
+    client = TestClient(create_app(mars=Mars(provider=EchoProvider())))
+    prompt = "word " * 100
+
+    with client.websocket_connect("/voice/ws", headers=headers) as websocket:
+        websocket.send_json({"type": "setup", "sessionId": "chunked-session"})
+        websocket.send_json({
+            "type": "prompt",
+            "voicePrompt": prompt,
+            "last": True,
+        })
+        chunks = []
+        while True:
+            item = websocket.receive_json()
+            chunks.append(item)
+            if item["last"]:
+                break
+
+    assert len(chunks) > 1
+    assert all(item["type"] == "text" for item in chunks)
+    assert all(item["last"] is False for item in chunks[:-1])
+    assert chunks[-1]["last"] is True
+    assert "".join(item["token"] for item in chunks).strip() == (
+        "MARS received: " + " ".join(prompt.split())
+    )
+
+
+def test_voice_session_caller_and_memory_context_is_cleared_on_finish() -> None:
+    sessions = VoiceSessionRegistry()
+    assert sessions.start("private-context")
+    assert sessions.set_caller_number("private-context", "+14155550123")
+    assert sessions.set_memory_text("private-context", "Prefers concise answers.")
+    assert sessions.get_caller_number("private-context") == "+14155550123"
+    assert sessions.get_memory_text("private-context") == "Prefers concise answers."
+
+    assert sessions.finish("private-context") is True
+    assert sessions.get_caller_number("private-context") is None
+    assert sessions.get_memory_text("private-context") is None
+
+
+def test_voice_session_caller_and_memory_context_expires_with_session() -> None:
+    sessions = VoiceSessionRegistry(idle_ttl_seconds=5)
+    assert sessions.start("expiring-context", now=0)
+    sessions.set_caller_number("expiring-context", "+14155550123")
+    sessions.set_memory_text("expiring-context", "Temporary note.")
+
+    assert sessions.prune(now=5) == 1
+    assert sessions.get_caller_number("expiring-context") is None
+    assert sessions.get_memory_text("expiring-context") is None
+
+
+def test_voice_session_reconnect_preserves_active_caller_context() -> None:
+    sessions = VoiceSessionRegistry()
+    assert sessions.start("reconnecting-context", now=0)
+    sessions.set_caller_number("reconnecting-context", "+14155550123")
+    sessions.set_memory_text("reconnecting-context", "Prefers concise answers.")
+
+    assert sessions.start("reconnecting-context", now=10) is True
+    assert sessions.get_caller_number("reconnecting-context") == "+14155550123"
+    assert sessions.get_memory_text("reconnecting-context") == "Prefers concise answers."
