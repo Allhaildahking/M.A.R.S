@@ -357,8 +357,9 @@ these values on the FastAPI service (never in browser-visible variables):
   `+14155550123`).
 
 Set the Twilio number's Voice webhook to `POST https://<your-api-origin>/voice/incoming`.
-The web workspace reads `/api/voice/health` and only renders the call action when all
-three settings are valid. The action opens the phone dialler; carrier charges may apply.
+The web workspace reads `/api/voice/health` and only exposes the phone dialler link when all
+three calling settings are valid. The Call panel remains available to show missing setup
+items and cross-call memory readiness. The action opens the phone dialler; carrier charges may apply.
 The `/voice/health` endpoint returns configuration booleans and the configured public
 phone number only; it never returns credentials.
 
