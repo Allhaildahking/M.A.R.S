@@ -4,7 +4,14 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import MarkdownText from "../components/markdown-text";
 
 type Mode = "standard" | "dev";
-type VoiceStatus = { ready: boolean; phone_number: string | null; phone_number_configured: boolean; twilio_auth_token_configured: boolean; public_base_url_valid: boolean };
+type VoiceStatus = {
+  ready: boolean;
+  phone_number: string | null;
+  phone_number_configured: boolean;
+  twilio_auth_token_configured: boolean;
+  public_base_url_valid: boolean;
+  memory_configured: boolean;
+};
 type Message = { role: "user" | "assistant"; content: string };
 type ChatEntry = {
   id: string;
@@ -291,7 +298,7 @@ export default function HomePage() {
         </div>
       </aside>
 
-      {voicePanelOpen && <div className="voice-dialog-backdrop" role="presentation" onClick={() => setVoicePanelOpen(false)}><section className="voice-dialog" role="dialog" aria-modal="true" aria-labelledby="voice-dialog-title" onClick={(event) => event.stopPropagation()}><button className="voice-dialog-close" onClick={() => setVoicePanelOpen(false)} aria-label="Close voice details">×</button><div className="voice-dialog-icon">⌁</div><h2 id="voice-dialog-title">Talk to M.A.R.S.</h2><p>Use a real phone call for hands-free research and conversation. M.A.R.S. Voice is powered by Twilio Conversation Relay.</p>{voiceStatus?.ready && voiceStatus.phone_number ? <><div className="voice-number">{voiceStatus.phone_number}</div><a className="voice-call-link" href={`tel:${voiceStatus.phone_number}`}>Call M.A.R.S. <span>↗</span></a></> : <div className="voice-checklist"><div><span className={voiceStatus?.twilio_auth_token_configured ? "check ok" : "check"}>{voiceStatus?.twilio_auth_token_configured ? "✓" : "·"}</span>Twilio authentication</div><div><span className={voiceStatus?.public_base_url_valid ? "check ok" : "check"}>{voiceStatus?.public_base_url_valid ? "✓" : "·"}</span>Public HTTPS voice endpoint</div><div><span className={voiceStatus?.phone_number_configured ? "check ok" : "check"}>{voiceStatus?.phone_number_configured ? "✓" : "·"}</span>Verified Twilio phone number</div><p>{voiceStatus ? "Voice calling is not fully configured yet. Complete the missing server settings to enable calls." : "Voice status is unavailable. The API may be offline or the voice status route could not be reached."}</p></div>}<span className="voice-dialog-footnote">Calls use your phone network and may incur carrier charges.</span></section></div>}
+      {voicePanelOpen && <div className="voice-dialog-backdrop" role="presentation" onClick={() => setVoicePanelOpen(false)}><section className="voice-dialog" role="dialog" aria-modal="true" aria-labelledby="voice-dialog-title" onClick={(event) => event.stopPropagation()}><button className="voice-dialog-close" onClick={() => setVoicePanelOpen(false)} aria-label="Close voice details">×</button><div className="voice-dialog-icon">⌁</div><h2 id="voice-dialog-title">Talk to M.A.R.S.</h2><p>Use a real phone call for hands-free research and conversation. M.A.R.S. Voice is powered by Twilio Conversation Relay.</p>{voiceStatus?.ready && voiceStatus.phone_number ? <><div className="voice-number">{voiceStatus.phone_number}</div><a className="voice-call-link" href={`tel:${voiceStatus.phone_number}`}>Call M.A.R.S. <span>↗</span></a></> : <div className="voice-checklist"><div><span className={voiceStatus?.twilio_auth_token_configured ? "check ok" : "check"}>{voiceStatus?.twilio_auth_token_configured ? "✓" : "·"}</span>Twilio authentication</div><div><span className={voiceStatus?.public_base_url_valid ? "check ok" : "check"}>{voiceStatus?.public_base_url_valid ? "✓" : "·"}</span>Public HTTPS voice endpoint</div><div><span className={voiceStatus?.phone_number_configured ? "check ok" : "check"}>{voiceStatus?.phone_number_configured ? "✓" : "·"}</span>Verified Twilio phone number</div><div><span className={voiceStatus?.memory_configured ? "check ok" : "check"}>{voiceStatus?.memory_configured ? "✓" : "·"}</span>Caller-approved cross-call memory</div><p>{voiceStatus ? "Voice calling is not fully configured yet. Complete the missing server settings to enable calls." : "Voice status is unavailable. The API may be offline or the voice status route could not be reached."}</p></div>}<span className="voice-dialog-footnote">Calls use your phone network and may incur carrier charges.</span></section></div>}
       <section className="chat-area">
         <header className="topbar">
           <div className="mobile-brand">
