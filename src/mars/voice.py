@@ -449,6 +449,7 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                                 "Please try again in a moment."
                             )
                     answer = _limit_spoken_text(answer)
+                    response_ready_at = time.monotonic()
                     try:
                         conversation = get_mars().conversations.get(session_id)
                         removed = sessions.trim_history(conversation)
@@ -462,6 +463,7 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                         pass
 
                     chunks = _split_spoken_text(answer)
+                    first_chunk_sent_at: float | None = None
                     for index, chunk in enumerate(chunks):
                         token = chunk if index == 0 else " " + chunk
                         await websocket.send_text(json.dumps({
@@ -470,6 +472,21 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                             "last": index == len(chunks) - 1,
                             "interruptible": True,
                         }))
+                        if first_chunk_sent_at is None:
+                            first_chunk_sent_at = time.monotonic()
+                    completed_at = time.monotonic()
+                    logger.info(
+                        "M.A.R.S. voice turn delivered "
+                        "(generation_ms=%s, first_chunk_ms=%s, total_ms=%s, "
+                        "chunk_count=%s, response_chars=%s).",
+                        round((response_ready_at - turn_started_at) * 1000),
+                        round((first_chunk_sent_at - turn_started_at) * 1000)
+                        if first_chunk_sent_at is not None
+                        else None,
+                        round((completed_at - turn_started_at) * 1000),
+                        len(chunks),
+                        len(answer),
+                    )
                     continue
 
                 if event_type == "end":
