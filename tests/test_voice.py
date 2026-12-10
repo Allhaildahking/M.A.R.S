@@ -7,7 +7,7 @@ from mars.api import create_app
 from mars.conversation import Conversation
 from mars.core import Mars, Message
 from mars.providers import EchoProvider
-from mars.voice import _split_spoken_text, VoiceSessionRegistry
+from mars.voice import VoiceSessionRegistry, _split_spoken_text
 
 
 def signed_headers(url: str, token: str = "test-twilio-token") -> dict[str, str]:
