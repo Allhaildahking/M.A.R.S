@@ -109,10 +109,16 @@ class SupabaseVoiceMemoryStore:
             logger.warning("M.A.R.S. Voice memory storage is temporarily unavailable.")
             return None
 
+    def _purge_expired(self) -> None:
+        now = datetime.now(UTC).isoformat()
+        query = urlencode({"expires_at": f"lte.{now}"})
+        self._request("DELETE", f"voice_call_memories?{query}")
+
     def load(self, caller_number: str) -> str | None:
         caller_hash = self._caller_hash(caller_number)
         if caller_hash is None:
             return None
+        self._purge_expired()
         now = datetime.now(UTC).isoformat()
         query = urlencode({
             "caller_hash": f"eq.{caller_hash}",
@@ -159,6 +165,7 @@ class SupabaseVoiceMemoryStore:
         caller_hash = self._caller_hash(caller_number)
         if caller_hash is None:
             return False
+        self._purge_expired()
         query = urlencode({"caller_hash": f"eq.{caller_hash}"})
         result = self._request("DELETE", f"voice_call_memories?{query}")
         return result is not None
