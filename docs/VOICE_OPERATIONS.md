@@ -126,3 +126,12 @@ Required server-side variables:
 - `MARS_SUPABASE_SECRET_KEY (or the legacy MARS_SUPABASE_SERVICE_ROLE_KEY)`
 
 The service-role key is never exposed to the browser. If it is absent, M.A.R.S. disables cross-call memory and continues to handle calls without saving notes.
+
+
+## Voice latency observability
+
+Each completed turn logs generation time, time to the first Twilio text chunk, total send time,
+chunk count, and response character count. These are server-side timings, not measured
+caller-perceived audio start. Do not present first-chunk send time as true first-audio latency;
+measure the live call audio separately before publishing latency claims. Logs do not include
+caller numbers, transcripts, or saved memory content.
