@@ -6,7 +6,7 @@ MARS — Multifunctional Autonomous Reasoning System
 > **Provenance marker:** `MARS-DG-2026`  
 > **Canonical repository:** github.com/Allhaildahking/M.A.R.S
 
-M.A.R.S. is a modular AI assistant with web and voice interfaces, a permission-checked tool system, hosted model-provider support, research tools, and task-plan drafting. It is an active foundation project, not a production-ready autonomous agent.
+M.A.R.S. is a modular AI assistant with web and voice interfaces, hosted model-provider adapters, permission-checked tools, read-only web research, conversation continuity, and approval-gated task-plan drafting. It remains an active development and hackathon project, not a production-ready autonomous agent.
 
 Stage: Foundation / v0.1
 
