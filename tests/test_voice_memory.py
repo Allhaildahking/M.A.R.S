@@ -1,6 +1,10 @@
 from urllib.request import Request
 
-from mars.voice_memory import SupabaseVoiceMemoryStore
+from mars.voice_memory import (
+    SupabaseVoiceMemoryStore,
+    is_forget_command,
+    parse_remember_command,
+)
 
 
 def configured_store() -> SupabaseVoiceMemoryStore:
@@ -73,3 +77,20 @@ def test_forget_uses_only_the_hashed_caller_identity(monkeypatch) -> None:
     monkeypatch.setattr(store, "_request", fake_request)
     assert store.forget("+14155550123") is True
     assert "14155550123" not in captured[0]
+
+
+def test_memory_commands_require_explicit_language() -> None:
+    assert parse_remember_command("remember that I prefer short answers") == "I prefer short answers"
+    assert parse_remember_command("Please remember this: use simple explanations") == "use simple explanations"
+    assert parse_remember_command("I like short answers") is None
+    assert is_forget_command("forget my saved memory") is True
+    assert is_forget_command("please forget memory") is True
+    assert is_forget_command("what do you remember?") is False
+
+
+def test_sensitive_memory_is_rejected(monkeypatch) -> None:
+    store = configured_store()
+    monkeypatch.setattr(store, "load", lambda _number: None)
+    monkeypatch.setattr(store, "_request", lambda *_args, **_kwargs: [])
+    assert store.remember("+14155550123", "My password is abc123") is False
+    assert store.remember("+14155550123", "My API key is secret") is False
