@@ -67,7 +67,7 @@ Do not move the PR out of draft until the automated checks pass and this checkli
 
 - The Twilio Conversation Relay `sessionId` is used as the M.A.R.S. conversation ID.
 - Only final caller prompts (`last: true`) are sent to the reasoning engine.
-- Caller interruption events are logged; Twilio itself stops the current TTS playback.
+- Caller interruption events stop Twilio TTS playback, and the heard prefix from `utteranceUntilInterrupt` is retained in conversation context so M.A.R.S. does not assume the caller heard the rest.
 - Completed model responses are split into bounded sentence-sized Twilio TTS messages so
   playback can begin in chunks. Gemini generation itself is not streamed yet; measure
   first-audio latency before claiming token-level streaming.
