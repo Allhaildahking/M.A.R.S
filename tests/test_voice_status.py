@@ -33,7 +33,7 @@ def test_voice_health_reports_missing_token(monkeypatch) -> None:
     monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://mars-api.example.test")
     monkeypatch.setenv("TWILIO_PHONE_NUMBER", "+14155550123")
     monkeypatch.setenv("MARS_SUPABASE_URL", "https://example.supabase.co")
-    monkeypatch.setenv("MARS_SUPABASE_SERVICE_ROLE_KEY", "service-key")
+    monkeypatch.setenv("MARS_SUPABASE_SECRET_KEY", "service-key")
     monkeypatch.setenv("MARS_SESSION_SECRET", "s" * 32)
 
     client = TestClient(create_app(mars=Mars(provider=EchoProvider())))
