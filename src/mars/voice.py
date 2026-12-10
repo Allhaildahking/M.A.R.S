@@ -23,7 +23,7 @@ from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 from twilio.request_validator import RequestValidator
 
-from .core import Mars
+from .core import Mars, Message
 from .tools import ToolPermission
 from .voice_memory import (
     SupabaseVoiceMemoryStore,
@@ -346,7 +346,16 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                                 conversation.messages
                                 and conversation.messages[-1].role == "assistant"
                             ):
-                                conversation.messages.pop()
+                                heard = str(
+                                    event.get("utteranceUntilInterrupt") or ""
+                                ).strip()
+                                if heard:
+                                    conversation.messages[-1] = Message(
+                                        role="assistant",
+                                        content=heard,
+                                    )
+                                else:
+                                    conversation.messages.pop()
                         except KeyError:
                             logger.info("No stored conversation found for interrupted call.")
                     logger.info("Caller interrupted M.A.R.S. speech.")
