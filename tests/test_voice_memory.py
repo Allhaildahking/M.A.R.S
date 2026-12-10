@@ -78,7 +78,10 @@ def test_forget_uses_only_the_hashed_caller_identity(monkeypatch) -> None:
 
     monkeypatch.setattr(store, "_request", fake_request)
     assert store.forget("+14155550123") is True
-    assert "14155550123" not in captured[0]
+    assert len(captured) == 2
+    assert "expires_at=lte." in captured[0]
+    assert "14155550123" not in captured[1]
+    assert "caller_hash=eq." in captured[1]
 
 
 def test_memory_commands_require_explicit_language() -> None:
