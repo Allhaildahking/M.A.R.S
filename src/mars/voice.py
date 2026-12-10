@@ -204,7 +204,7 @@ def _split_spoken_text(value: str, max_chunk_chars: int = 220) -> list[str]:
     normalized = " ".join(value.split())
     if not normalized:
         return []
-    sentences = re.split(r"(?<=[.!?])\\s+", normalized)
+    sentences = re.split(r"(?<=[.!?])\s+", normalized)
     chunks: list[str] = []
     current = ""
     for sentence in sentences:
