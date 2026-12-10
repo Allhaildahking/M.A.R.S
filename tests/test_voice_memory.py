@@ -102,3 +102,13 @@ def test_sensitive_memory_is_rejected(monkeypatch) -> None:
     monkeypatch.setattr(store, "_request", lambda *_args, **_kwargs: [])
     assert store.remember("+14155550123", "My password is abc123") is False
     assert store.remember("+14155550123", "My API key is secret") is False
+
+
+def test_store_accepts_current_supabase_secret_key(monkeypatch) -> None:
+    monkeypatch.setenv("MARS_SUPABASE_SECRET_KEY", "sb_secret_test")
+    monkeypatch.delenv("MARS_SUPABASE_SERVICE_ROLE_KEY", raising=False)
+    store = SupabaseVoiceMemoryStore(
+        project_url="https://example.supabase.co",
+        session_secret="s" * 32,
+    )
+    assert store.configured is True
