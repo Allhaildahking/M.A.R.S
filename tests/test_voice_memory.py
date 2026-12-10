@@ -105,6 +105,8 @@ def test_sensitive_memory_is_rejected(monkeypatch) -> None:
     monkeypatch.setattr(store, "_request", lambda *_args, **_kwargs: [])
     assert store.remember("+14155550123", "My password is abc123") is False
     assert store.remember("+14155550123", "My API key is secret") is False
+    assert store.remember("+14155550123", "I have diabetes") is False
+    assert store.remember("+14155550123", "My bank account number is 1234") is False
 
 
 def test_store_accepts_current_supabase_secret_key(monkeypatch) -> None:
