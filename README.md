@@ -342,3 +342,26 @@ The health endpoint confirms that the API service starts; it does not verify tha
 The dashboard's server route proxies chat requests to the FastAPI service and keeps the bearer token out of browser code. Configure `MARS_API_URL` to the direct backend service URL and `MARS_API_TOKEN` as server-side environment variables for the frontend service. The backend must have the same token configured. Do not point `MARS_API_URL` at the public frontend URL, which can create a proxy loop. The Vercel rewrite routes public `/api/chat` through the frontend proxy and other `/api/*` endpoints, including `/api/health`, to FastAPI. The proxy uses the versioned `/v1/chat` route on the backend service.
 
 Vercel Services availability and configuration can change; see the [official Vercel Services guide](https://vercel.com/kb/guide/vercel-services).
+
+
+## Twilio phone calling
+
+M.A.R.S. Voice uses Twilio Conversation Relay for real-time phone conversations. Configure
+these values on the FastAPI service (never in browser-visible variables):
+
+- `TWILIO_AUTH_TOKEN`: the Twilio account auth token used to verify signed webhooks and
+  Conversation Relay WebSocket requests.
+- `MARS_PUBLIC_BASE_URL`: the public HTTPS origin of the FastAPI service, with no path,
+  query, or trailing route (for example `https://mars-api.example.com`).
+- `TWILIO_PHONE_NUMBER`: the Twilio phone number in E.164 format (for example
+  `+14155550123`).
+
+Set the Twilio number's Voice webhook to `POST https://<your-api-origin>/voice/incoming`.
+The web workspace reads `/api/voice/health` and only renders the call action when all
+three settings are valid. The action opens the phone dialler; carrier charges may apply.
+The `/voice/health` endpoint returns configuration booleans and the configured public
+phone number only; it never returns credentials.
+
+A configured number and a green readiness response do not prove a live call. Before
+announcing a working voice demo, place an inbound test call and verify speech, interruption,
+reconnection, and call-end cleanup against the deployed Twilio number.
