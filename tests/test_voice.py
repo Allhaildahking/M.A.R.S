@@ -7,7 +7,7 @@ from mars.api import create_app
 from mars.conversation import Conversation
 from mars.core import Mars, Message
 from mars.providers import EchoProvider
-from mars.voice import VoiceSessionRegistry
+from mars.voice import _split_spoken_text, VoiceSessionRegistry
 
 
 def signed_headers(url: str, token: str = "test-twilio-token") -> dict[str, str]:
@@ -352,3 +352,19 @@ def test_websocket_signature_includes_query_string(monkeypatch) -> None:
         reply = websocket.receive_json()
 
     assert "Signed query is accepted." in reply["token"]
+
+
+def test_spoken_text_is_chunked_at_sentence_boundaries() -> None:
+    chunks = _split_spoken_text(
+        "First sentence. Second sentence is longer. Third sentence.",
+        max_chunk_chars=28,
+    )
+    assert chunks == ["First sentence.", "Second sentence is", "longer. Third sentence."]
+
+
+def test_spoken_text_chunks_preserve_all_words_and_limits() -> None:
+    source = " ".join(["important"] * 100)
+    chunks = _split_spoken_text(source, max_chunk_chars=80)
+    assert len(chunks) > 1
+    assert all(len(chunk) <= 80 for chunk in chunks)
+    assert " ".join(chunks) == source
