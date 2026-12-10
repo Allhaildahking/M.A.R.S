@@ -365,3 +365,6 @@ phone number only; it never returns credentials.
 A configured number and a green readiness response do not prove a live call. Before
 announcing a working voice demo, place an inbound test call and verify speech, interruption,
 reconnection, and call-end cleanup against the deployed Twilio number.
+
+
+Voice memory is opt-in per fact: callers must say "remember that ..." or "remember this: ...". They can say "forget my saved memory" to delete the note. M.A.R.S. stores no call transcript or raw caller phone number; it stores a keyed HMAC identity and the caller-approved note, which expires after 90 days. The dedicated table is protected by RLS and is only accessible through the FastAPI service role.
