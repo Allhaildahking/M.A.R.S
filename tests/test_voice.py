@@ -93,7 +93,10 @@ def test_interrupt_removes_unheard_assistant_turn(monkeypatch) -> None:
         websocket.receive_json()
 
     history = engine.conversations.get("interrupted-session").messages
-    assert [message.role for message in history] == ["user", "user", "assistant"]
+    assert [message.role for message in history] == [
+        "user", "assistant", "user", "assistant"
+    ]
+    assert history[1].content == "MARS received"
 
 
 
