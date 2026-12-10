@@ -265,8 +265,9 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
         greeting = "Hello. This is M.A.R.S. Ask me a research question, and I'll investigate it."
         if memory_store.configured:
             greeting += (
-                " You can say remember that, followed by a fact, to save it for future calls. "
-                "Say forget my saved memory to delete it."
+                " You can say remember that, followed by a non-sensitive fact, to save it for future calls. "
+                "Say forget my saved memory to delete it. This is linked to caller ID, "
+                "so do not save sensitive information."
             )
         twiml = (
             '<?xml version="1.0" encoding="UTF-8"?>'
