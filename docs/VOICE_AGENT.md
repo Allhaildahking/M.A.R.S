@@ -99,3 +99,12 @@ When Supabase voice memory is configured, callers can explicitly say **remember 
 The Twilio setup event provides the caller's `from` number. M.A.R.S. validates its E.164 format, derives an HMAC-SHA256 identity using `MARS_SESSION_SECRET`, and stores only that digest with the caller-approved note. The raw phone number is never written to the database. If caller ID is withheld or storage is not configured, cross-call memory is unavailable.
 
 Configure `MARS_SUPABASE_URL` and `MARS_SUPABASE_SERVICE_ROLE_KEY` on the FastAPI service. The service-role key must remain server-side; never add it to a `NEXT_PUBLIC_*` variable, frontend bundle, repository, or client request. The dedicated `voice_call_memories` table has RLS enabled and grants no access to `anon` or `authenticated`.
+
+
+## Caller-consented cross-call memory
+
+When Supabase voice memory is configured, callers can explicitly say **remember that ...** or **remember this: ...** to save a short note for later calls. M.A.R.S. does not retain call transcripts or infer permission to remember facts. Callers can say **forget my saved memory** to delete the note. Memory expires after 90 days.
+
+The Twilio setup event provides the caller's `from` number. M.A.R.S. validates its E.164 format, derives an HMAC-SHA256 identity using `MARS_SESSION_SECRET`, and stores only that digest with the caller-approved note. The raw phone number is never written to the database. If caller ID is withheld or storage is not configured, cross-call memory is unavailable.
+
+Configure `MARS_SUPABASE_URL` and `MARS_SUPABASE_SERVICE_ROLE_KEY` on the FastAPI service. The service-role key must remain server-side; never add it to a `NEXT_PUBLIC_*` variable, frontend bundle, repository, or client request. The dedicated `voice_call_memories` table has RLS enabled and grants no access to `anon` or `authenticated`.
