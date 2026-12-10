@@ -48,7 +48,7 @@ def test_remember_upserts_only_hashed_identity(monkeypatch) -> None:
 
     monkeypatch.setattr(store, "_request", fake_request)
     assert store.remember("+14155550123", "  I prefer concise answers.  ") is True
-    assert len(requests) == 2
+    assert len(requests) == 3
     assert "14155550123" not in requests[-1].full_url
     assert "on_conflict=caller_hash" in requests[-1].full_url
 
@@ -63,7 +63,9 @@ def test_load_reads_only_active_memory(monkeypatch) -> None:
 
     monkeypatch.setattr(store, "_request", fake_request)
     assert store.load("+14155550123") == "Prefers short answers."
-    assert "expires_at=gt." in captured[0]
+    assert len(captured) == 2
+    assert "expires_at=lte." in captured[0]
+    assert "expires_at=gt." in captured[1]
 
 
 def test_forget_uses_only_the_hashed_caller_identity(monkeypatch) -> None:
