@@ -23,3 +23,6 @@ create policy "Service role manages caller-approved voice memory"
   for all to service_role
   using (true)
   with check (true);
+
+create index if not exists voice_call_memories_expires_at_idx
+  on public.voice_call_memories (expires_at);
