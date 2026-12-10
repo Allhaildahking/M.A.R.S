@@ -157,6 +157,17 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    fetch("/api/voice/health", { cache: "no-store" })
+      .then((response) => response.json())
+      .then((payload) => {
+        if (active && payload && typeof payload.ready === "boolean") setVoiceStatus(payload as VoiceStatus);
+      })
+      .catch(() => { if (active) setVoiceStatus(null); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
     const container = conversationRef.current;
     if (container && stickToBottom.current) container.scrollTop = container.scrollHeight;
   }, [messages, sending, currentChatId]);
@@ -288,6 +299,7 @@ export default function HomePage() {
             <span className="brand-mark">M</span> M.A.R.S.
           </div>
           <div className="topbar-actions">
+            <button className={voiceStatus?.ready && voiceStatus.phone_number ? "call-button ready" : "call-button"} onClick={() => setVoicePanelOpen(true)}><span className="call-button-icon">⌁</span><span>Call</span></button>
             <button className="top-new-chat" onClick={newChat}>＋ <span>New chat</span></button>
             <div className="mode-picker" aria-label="Choose mode">
               <button className={mode === "standard" ? "mode-option selected" : "mode-option"} onClick={() => setMode("standard")}>Standard</button>
