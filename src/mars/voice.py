@@ -46,8 +46,9 @@ class VoiceSession:
 class VoiceSessionRegistry:
     """Bound active voice sessions and expire abandoned call state.
 
-    This registry stores no caller number, transcript, or credentials. Session metadata
-    is process-local; multi-instance deployments need shared storage.
+    Caller number and caller-approved memory are volatile per-session fields. They are
+    cleared on call end or idle expiry and are never logged. Transcripts and credentials
+    are not stored here. Multi-instance deployments need shared storage for continuity.
     """
 
     def __init__(
