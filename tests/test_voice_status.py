@@ -8,7 +8,7 @@ from mars.providers import EchoProvider
 def test_voice_health_reports_ready_without_exposing_secrets(monkeypatch) -> None:
     secret = "never-return-this-token"
     monkeypatch.setenv("TWILIO_AUTH_TOKEN", secret)
-    monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://mars-api.example.test")
+    monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://mars-api.example.test")\n    monkeypatch.setenv("TWILIO_PHONE_NUMBER", "+14155550123")
 
     client = TestClient(create_app(mars=Mars(provider=EchoProvider())))
     response = client.get("/voice/health")
@@ -19,7 +19,7 @@ def test_voice_health_reports_ready_without_exposing_secrets(monkeypatch) -> Non
         "service": "mars-voice",
         "ready": True,
         "twilio_auth_token_configured": True,
-        "public_base_url_valid": True,
+        "public_base_url_valid": True,\n        "phone_number_configured": True,\n        "phone_number": "+14155550123",
     }
     assert secret not in response.text
 
