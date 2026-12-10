@@ -75,6 +75,24 @@ function validMessages(value: unknown): value is Message[] {
   );
 }
 
+function PhoneIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.9.33 1.78.62 2.63a2 2 0 0 1-.45 2.11L8 9.73a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.85.29 1.73.5 2.63.62A2 2 0 0 1 22 16.92z" />
+    </svg>
+  );
+}
+
 type VoiceDialogProps = {
   open: boolean;
   onClose: () => void;
@@ -101,7 +119,7 @@ function VoiceDialog({ open, onClose, status }: VoiceDialogProps) {
         >
           ×
         </button>
-        <div className="voice-dialog-icon" aria-hidden="true">⌁</div>
+        <div className="voice-dialog-icon"><PhoneIcon /></div>
         <h2 id="voice-dialog-title">Talk to M.A.R.S.</h2>
         <p>
           Use a real phone call for hands-free research and conversation.
@@ -396,7 +414,7 @@ export default function HomePage() {
               onClick={() => setVoicePanelOpen(true)}
               aria-haspopup="dialog"
             >
-              <span className="call-button-icon" aria-hidden="true">⌁</span>
+              <span className="call-button-icon"><PhoneIcon /></span>
               <span>Call</span>
             </button>
             <button className="top-new-chat" onClick={newChat}>＋ <span>New chat</span></button>
