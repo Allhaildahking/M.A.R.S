@@ -80,8 +80,14 @@ def test_forget_uses_only_the_hashed_caller_identity(monkeypatch) -> None:
 
 
 def test_memory_commands_require_explicit_language() -> None:
-    assert parse_remember_command("remember that I prefer short answers") == "I prefer short answers"
-    assert parse_remember_command("Please remember this: use simple explanations") == "use simple explanations"
+    assert (
+        parse_remember_command("remember that I prefer short answers")
+        == "I prefer short answers"
+    )
+    assert (
+        parse_remember_command("Please remember this: use simple explanations")
+        == "use simple explanations"
+    )
     assert parse_remember_command("I like short answers") is None
     assert is_forget_command("forget my saved memory") is True
     assert is_forget_command("please forget memory") is True
