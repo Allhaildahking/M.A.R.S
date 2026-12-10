@@ -21,6 +21,31 @@ logger = logging.getLogger(__name__)
 _E164 = re.compile(r"^\+[1-9]\d{7,14}$")
 _MAX_MEMORY_CHARS = 4000
 _TIMEOUT_SECONDS = 3.0
+_SENSITIVE_MEMORY = re.compile(
+    r"\b(password|passcode|pin code|api key|secret key|access token|private key|"
+    r"seed phrase|recovery phrase|one.time code|otp|credit card|cvv|bank account|"
+    r"medical diagnosis|medication|health condition)\b",
+    re.IGNORECASE,
+)
+
+
+def parse_remember_command(prompt: str) -> str | None:
+    """Return an explicit, bounded remember request; never infer consent."""
+    match = re.match(
+        r"^(?:please\s+)?remember\s+(?:that\s+|this:\s*)(.{1,1000})$",
+        prompt.strip(),
+        flags=re.IGNORECASE,
+    )
+    return match.group(1).strip() if match else None
+
+
+def is_forget_command(prompt: str) -> bool:
+    """Recognize an explicit request to delete saved voice memory."""
+    return bool(re.search(
+        r"\bforget\s+(?:my\s+)?(?:saved\s+)?memory\b",
+        prompt,
+        flags=re.IGNORECASE,
+    ))
 
 
 class SupabaseVoiceMemoryStore:
@@ -102,7 +127,11 @@ class SupabaseVoiceMemoryStore:
     def remember(self, caller_number: str, content: str) -> bool:
         caller_hash = self._caller_hash(caller_number)
         normalized = " ".join(content.split()).strip()
-        if caller_hash is None or not normalized:
+        if (
+            caller_hash is None
+            or not normalized
+            or _SENSITIVE_MEMORY.search(normalized)
+        ):
             return False
         previous = self.load(caller_number) or ""
         if normalized.casefold() in previous.casefold():
