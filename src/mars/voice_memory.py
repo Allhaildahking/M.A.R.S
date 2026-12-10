@@ -60,7 +60,9 @@ class SupabaseVoiceMemoryStore:
     ) -> None:
         self.project_url = (project_url or os.getenv("MARS_SUPABASE_URL", "")).strip().rstrip("/")
         self.service_role_key = (
-            service_role_key or os.getenv("MARS_SUPABASE_SERVICE_ROLE_KEY", "")
+            service_role_key
+            or os.getenv("MARS_SUPABASE_SECRET_KEY", "")
+            or os.getenv("MARS_SUPABASE_SERVICE_ROLE_KEY", "")
         ).strip()
         self.session_secret = (
             session_secret or os.getenv("MARS_SESSION_SECRET", "")
