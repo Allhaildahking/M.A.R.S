@@ -24,7 +24,8 @@ _TIMEOUT_SECONDS = 3.0
 _SENSITIVE_MEMORY = re.compile(
     r"\b(password|passcode|pin code|api key|secret key|access token|private key|"
     r"seed phrase|recovery phrase|one.time code|otp|credit card|cvv|bank account|"
-    r"medical diagnosis|medication|health condition)\b",
+    r"medical|diagnosis|medication|health condition|diabetes|asthma|cancer|pregnancy|"
+    r"blood pressure|mental health|depression|anxiety|bank account|routing number)\b",
     re.IGNORECASE,
 )
 
