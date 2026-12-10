@@ -10,6 +10,27 @@
 
 Do not pitch this as a generic phone chatbot. The demo must show the complete research-to-plan loop and prove that corrections change the next answer.
 
+## Architecture
+
+```mermaid
+flowchart LR
+    Caller[Caller phone] --> Number[Twilio phone number]
+    Number --> Relay[Twilio Conversation Relay]
+    Relay --> API[FastAPI voice WebSocket]
+    API --> MARS[M.A.R.S reasoning engine]
+    MARS --> Gemini[Gemini model]
+    MARS --> Research[Read-only research tools]
+    MARS --> Plans[Task-plan drafting]
+    API <--> Memory[(Supabase caller-approved memory)]
+    API --> Relay
+    Relay --> Caller
+    Browser[Web workspace] --> Next[Next.js server proxy]
+    Next --> API
+```
+
+The memory path is conditional: it is enabled only when the server-side Supabase secret
+and session HMAC secret are configured, and it stores only explicitly requested notes.
+
 ## Demo video plan (under 3 minutes)
 
 The official submission video must be publicly available on YouTube and under three minutes. Show a live call working in the first 10–15 seconds. Do not record a mock call, stitched fake transcript, or simulated provider output.
