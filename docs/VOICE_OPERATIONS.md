@@ -59,7 +59,9 @@ the underlying value.
 - The current conversation store is in-process, capped at 500 sessions with a 2-hour
   idle expiry and least-recently-used eviction. A Render restart loses active call
   history. Multiple instances do not share conversation state.
-- Responses are returned as a single final text token, not incremental speech chunks.
+- Completed model responses are split into bounded sentence-sized Twilio TTS messages.
+  Gemini generation itself is not streamed yet, so first-audio latency still includes
+  the full model-generation time.
 - A live call is still required to verify Twilio account eligibility, number settings,
   speech recognition, synthesis, interruptions, and end-to-end latency.
 - Keep the PR in draft until CI and a real call both pass. Do not merge solely because
