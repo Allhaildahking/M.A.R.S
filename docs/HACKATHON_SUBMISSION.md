@@ -61,7 +61,8 @@ Use one clean call recording with audible speech. Cut setup screens and dead air
 
 These are hard gates, not optional polish:
 
-- [ ] A real Twilio phone number is configured and the incoming Voice webhook points to `POST /voice/incoming`.
+- [ ] Conversation Relay is enabled in Twilio Voice privacy/security settings and the required AI/ML addendum is accepted.
+- [ ] A real Voice-capable Twilio phone number is configured and its incoming Voice webhook points to `POST /voice/incoming`.
 - [ ] A live call succeeds end to end: speech recognition, Gemini response, audible TTS, interruption, reconnect, and clean call end.
 - [ ] A second call proves explicit caller-approved memory works; a forget request deletes it.
 - [ ] Render has `MARS_SUPABASE_SECRET_KEY` configured as a server-only secret. The legacy `MARS_SUPABASE_SERVICE_ROLE_KEY` alias is supported but the current secret key is preferred.
