@@ -410,3 +410,27 @@ def test_voice_websocket_marks_only_final_tts_chunk_as_last(monkeypatch) -> None
     assert "".join(item["token"] for item in chunks).strip() == (
         "MARS received: " + " ".join(prompt.split())
     )
+
+
+def test_voice_session_caller_and_memory_context_is_cleared_on_finish() -> None:
+    sessions = VoiceSessionRegistry()
+    assert sessions.start("private-context")
+    assert sessions.set_caller_number("private-context", "+14155550123")
+    assert sessions.set_memory_text("private-context", "Prefers concise answers.")
+    assert sessions.get_caller_number("private-context") == "+14155550123"
+    assert sessions.get_memory_text("private-context") == "Prefers concise answers."
+
+    assert sessions.finish("private-context") is True
+    assert sessions.get_caller_number("private-context") is None
+    assert sessions.get_memory_text("private-context") is None
+
+
+def test_voice_session_caller_and_memory_context_expires_with_session() -> None:
+    sessions = VoiceSessionRegistry(idle_ttl_seconds=5)
+    assert sessions.start("expiring-context", now=0)
+    sessions.set_caller_number("expiring-context", "+14155550123")
+    sessions.set_memory_text("expiring-context", "Temporary note.")
+
+    assert sessions.prune(now=5) == 1
+    assert sessions.get_caller_number("expiring-context") is None
+    assert sessions.get_memory_text("expiring-context") is None
