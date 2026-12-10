@@ -84,3 +84,18 @@ These are hard gates, not optional polish:
 See the [official Twilio Voice AI Hackathon rules](https://twilio.devpost.com/rules) and [project page](https://twilio.devpost.com/). The published submission deadline is January 25, 2027 at 5:00 p.m. Pacific. Requirements include a real interactive Twilio voice agent, public source repository with an open-source license, a public YouTube demo under three minutes, and a phone number or hosted outbound-call trigger for judges.
 
 **No one can guarantee a win.** The only honest route is to pass the eligibility gate, demonstrate a real working call, and make the evidence map directly to all five judging criteria.
+
+
+## Twilio trial-account access gate
+
+The official rules state that Twilio trial accounts **cannot use Conversation Relay**. A trial account includes limited usage (the rules list 75 voice minutes), but the required voice feature is not enabled by default.
+
+Eligible registered entrants may request one USD $25 Twilio promo code. Requests are first-come, first-served and are not guaranteed. The official request deadline is **January 22, 2027 at 12:00 p.m. Pacific Time**; allow up to three business days for processing. The rules also state that requests are not fulfilled from December 23 through January 4.
+
+Before spending money:
+1. Register for the hackathon on Devpost.
+2. Submit the official Twilio promo-code request by January 22 at noon Pacific.
+3. Redeem the code by upgrading the trial account as instructed by Twilio.
+4. Confirm Conversation Relay is enabled, then acquire/configure a Voice-capable number and run the live-call test.
+
+Do not assume a trial account can run the current Conversation Relay integration. Until the feature is enabled, the backend health endpoint can show valid Twilio credentials while the actual voice call remains unavailable.
