@@ -370,6 +370,7 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                             continue
                         session_id = candidate_id
                     sessions.touch(session_id)
+                    turn_started_at = time.monotonic()
                     remember_content = parse_remember_command(prompt)
                     forget_request = is_forget_command(prompt)
                     caller_number = session_callers.get(session_id, "")
