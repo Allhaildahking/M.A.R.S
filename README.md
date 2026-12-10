@@ -372,3 +372,8 @@ Voice memory is opt-in per fact: callers must say "remember that ..." or "rememb
 
 
 Voice memory is opt-in per fact: callers must say "remember that ..." or "remember this: ...". They can say "forget my saved memory" to delete the note. M.A.R.S. stores no call transcript or raw caller phone number; it stores a keyed HMAC identity and the caller-approved note, which expires after 90 days. The dedicated table is protected by RLS and is only accessible through the FastAPI service role.
+
+
+## Hackathon submission
+
+The Twilio Voice AI Hackathon track, demo run-of-show, judging criteria, release gates, and current blockers are tracked in [docs/HACKATHON_SUBMISSION.md](docs/HACKATHON_SUBMISSION.md).
