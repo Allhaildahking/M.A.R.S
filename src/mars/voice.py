@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import threading
 import time
 from collections.abc import Callable
@@ -25,7 +24,11 @@ from twilio.request_validator import RequestValidator
 
 from .core import Mars
 from .tools import ToolPermission
-from .voice_memory import SupabaseVoiceMemoryStore
+from .voice_memory import (
+    SupabaseVoiceMemoryStore,
+    is_forget_command,
+    parse_remember_command,
+)
 
 
 @dataclass
@@ -323,23 +326,15 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                             continue
                         session_id = candidate_id
                     sessions.touch(session_id)
-                    remember_match = re.match(
-                        r"^(?:please\s+)?remember\s+(?:that\s+|this:\s*)(.{1,1000})$",
-                        prompt,
-                        flags=re.IGNORECASE,
-                    )
-                    forget_request = bool(re.search(
-                        r"\bforget\s+(?:my\s+)?(?:saved\s+)?memory\b",
-                        prompt,
-                        flags=re.IGNORECASE,
-                    ))
+                    remember_content = parse_remember_command(prompt)
+                    forget_request = is_forget_command(prompt)
                     caller_number = session_callers.get(session_id, "")
-                    if remember_match:
+                    if remember_content:
                         if caller_number and memory_store.configured:
                             saved = await run_in_threadpool(
                                 memory_store.remember,
                                 caller_number,
-                                remember_match.group(1),
+                                remember_content,
                             )
                             if saved:
                                 session_memories[session_id] = await run_in_threadpool(
