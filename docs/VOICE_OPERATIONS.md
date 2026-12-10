@@ -113,3 +113,14 @@ Required server-side variables:
 - `MARS_SUPABASE_SERVICE_ROLE_KEY`
 
 The service-role key is never exposed to the browser. If it is absent, M.A.R.S. disables cross-call memory and continues to handle calls without saving notes.
+
+
+## Caller-approved memory
+
+When configured, voice memory stores only notes explicitly requested with "remember that" or "remember this:". A caller can delete the saved note by saying "forget my saved memory". Notes expire after 90 days. Caller phone numbers are HMACed with `MARS_SESSION_SECRET`; the raw number and call transcript are not stored in the memory table.
+
+Required server-side variables:
+- `MARS_SUPABASE_URL`
+- `MARS_SUPABASE_SERVICE_ROLE_KEY`
+
+The service-role key is never exposed to the browser. If it is absent, M.A.R.S. disables cross-call memory and continues to handle calls without saving notes.
