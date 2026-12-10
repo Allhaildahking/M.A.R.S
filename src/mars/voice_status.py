@@ -36,7 +36,8 @@ def build_voice_status_router() -> APIRouter:
         phone_number_valid = bool(re.fullmatch(r"\+[1-9]\d{7,14}", phone_number))
         memory_configured = bool(
             os.getenv("MARS_SUPABASE_URL", "").strip().startswith("https://")
-            and os.getenv("MARS_SUPABASE_SERVICE_ROLE_KEY", "").strip()
+            and (os.getenv("MARS_SUPABASE_SECRET_KEY", "").strip()
+            or os.getenv("MARS_SUPABASE_SERVICE_ROLE_KEY", "").strip())
             and len(os.getenv("MARS_SESSION_SECRET", "").strip()) >= 32
         )
         ready = token_configured and public_url_valid and phone_number_valid
