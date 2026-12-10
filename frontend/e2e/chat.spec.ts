@@ -112,6 +112,7 @@ test("shows the real phone-call action only when voice is configured", async ({ 
         public_base_url_valid: true,
         phone_number_configured: true,
         phone_number: "+14155550123",
+        memory_configured: true,
       },
     }),
   );
