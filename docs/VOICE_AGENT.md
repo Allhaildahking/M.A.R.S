@@ -68,8 +68,9 @@ Do not move the PR out of draft until the automated checks pass and this checkli
 - The Twilio Conversation Relay `sessionId` is used as the M.A.R.S. conversation ID.
 - Only final caller prompts (`last: true`) are sent to the reasoning engine.
 - Caller interruption events are logged; Twilio itself stops the current TTS playback.
-- Each model response is returned as one final text token. Token streaming is a later
-  latency improvement, not part of the first working-call milestone.
+- Completed model responses are split into bounded sentence-sized Twilio TTS messages so
+  playback can begin in chunks. Gemini generation itself is not streamed yet; measure
+  first-audio latency before claiming token-level streaming.
 - Web research remains read-only. No trading, messaging, account changes, or other
   external actions are exposed through the voice interface.
 - The adapter enables Twilio automatic WebSocket reconnection. Session continuity
