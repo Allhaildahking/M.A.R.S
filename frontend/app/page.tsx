@@ -115,7 +115,7 @@ function VoiceDialog({ open, onClose, status }: VoiceDialogProps) {
             </a>
             <p className="voice-memory-status">
               {status.memory_configured
-                ? "Caller-approved memory is available."
+                ? "Memory settings are present; database access is not yet verified."
                 : "Cross-call memory is not enabled on this service yet."}
             </p>
           </>
