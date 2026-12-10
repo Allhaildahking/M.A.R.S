@@ -357,7 +357,7 @@ def test_websocket_signature_includes_query_string(monkeypatch) -> None:
 def test_spoken_text_is_chunked_at_sentence_boundaries() -> None:
     chunks = _split_spoken_text(
         "First sentence. Second sentence is longer. Third sentence.",
-        max_chunk_chars=28,
+        max_chunk_chars=24,
     )
     assert chunks == ["First sentence.", "Second sentence is", "longer. Third sentence."]
 
@@ -368,3 +368,34 @@ def test_spoken_text_chunks_preserve_all_words_and_limits() -> None:
     assert len(chunks) > 1
     assert all(len(chunk) <= 80 for chunk in chunks)
     assert " ".join(chunks) == source
+
+
+def test_voice_websocket_marks_only_final_tts_chunk_as_last(monkeypatch) -> None:
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "test-twilio-token")
+    monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://voice.example.test")
+    url = "wss://voice.example.test/voice/ws"
+    headers = signed_headers(url)
+    client = TestClient(create_app(mars=Mars(provider=EchoProvider())))
+    prompt = "word " * 100
+
+    with client.websocket_connect("/voice/ws", headers=headers) as websocket:
+        websocket.send_json({"type": "setup", "sessionId": "chunked-session"})
+        websocket.send_json({
+            "type": "prompt",
+            "voicePrompt": prompt,
+            "last": True,
+        })
+        chunks = []
+        while True:
+            item = websocket.receive_json()
+            chunks.append(item)
+            if item["last"]:
+                break
+
+    assert len(chunks) > 1
+    assert all(item["type"] == "text" for item in chunks)
+    assert all(item["last"] is False for item in chunks[:-1])
+    assert chunks[-1]["last"] is True
+    assert "".join(item["token"] for item in chunks).strip() == (
+        "MARS received: " + " ".join(prompt.split())
+    )
