@@ -99,3 +99,25 @@ test("keeps a delayed reply in the chat that started the request", async ({ page
   await page.locator(".history-open").filter({ hasText: "First chat request" }).click();
   await expect(page.getByText("Reply belongs to the first chat.")).toBeVisible();
 });
+
+
+test("shows the real phone-call action only when voice is configured", async ({ page }) => {
+  await page.route("**/api/voice/health", (route) =>
+    route.fulfill({
+      json: {
+        ok: true,
+        service: "mars-voice",
+        ready: true,
+        twilio_auth_token_configured: true,
+        public_base_url_valid: true,
+        phone_number_configured: true,
+        phone_number: "+14155550123",
+      },
+    }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Call" }).click();
+  await expect(page.getByRole("dialog", { name: "Talk to M.A.R.S." })).toBeVisible();
+  await expect(page.getByText("+14155550123")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Call M.A.R.S." })).toHaveAttribute("href", "tel:+14155550123");
+});
