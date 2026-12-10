@@ -110,7 +110,7 @@ When configured, voice memory stores only notes explicitly requested with "remem
 
 Required server-side variables:
 - `MARS_SUPABASE_URL`
-- `MARS_SUPABASE_SERVICE_ROLE_KEY`
+- `MARS_SUPABASE_SECRET_KEY (or the legacy MARS_SUPABASE_SERVICE_ROLE_KEY)`
 
 The service-role key is never exposed to the browser. If it is absent, M.A.R.S. disables cross-call memory and continues to handle calls without saving notes.
 
@@ -121,6 +121,6 @@ When configured, voice memory stores only notes explicitly requested with "remem
 
 Required server-side variables:
 - `MARS_SUPABASE_URL`
-- `MARS_SUPABASE_SERVICE_ROLE_KEY`
+- `MARS_SUPABASE_SECRET_KEY (or the legacy MARS_SUPABASE_SERVICE_ROLE_KEY)`
 
 The service-role key is never exposed to the browser. If it is absent, M.A.R.S. disables cross-call memory and continues to handle calls without saving notes.
