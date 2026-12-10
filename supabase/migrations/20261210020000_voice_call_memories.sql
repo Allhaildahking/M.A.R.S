@@ -18,6 +18,9 @@ grant select, insert, update, delete on table public.voice_call_memories to serv
 comment on table public.voice_call_memories is
   'Caller-approved M.A.R.S. Voice memory. Caller phone numbers are never stored; caller_hash is an HMAC.';
 
+drop policy if exists "Service role manages caller-approved voice memory"
+  on public.voice_call_memories;
+
 create policy "Service role manages caller-approved voice memory"
   on public.voice_call_memories
   for all to service_role
