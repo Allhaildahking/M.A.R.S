@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -195,6 +196,45 @@ def _validate_websocket_twilio_request(websocket: WebSocket) -> bool:
     base_parts = urlsplit(base)
     url = urlunsplit(("wss", base_parts.netloc, "/voice/ws", websocket.url.query, ""))
     return _validator().validate(url, {}, signature)
+
+
+
+def _split_spoken_text(value: str, max_chunk_chars: int = 220) -> list[str]:
+    """Split a complete answer into natural, bounded TTS chunks."""
+    normalized = " ".join(value.split())
+    if not normalized:
+        return []
+    sentences = re.split(r"(?<=[.!?])\\s+", normalized)
+    chunks: list[str] = []
+    current = ""
+    for sentence in sentences:
+        words = sentence.split()
+        if not words:
+            continue
+        if len(sentence) > max_chunk_chars:
+            if current:
+                chunks.append(current)
+                current = ""
+            fragment = ""
+            for word in words:
+                candidate = f"{fragment} {word}".strip()
+                if len(candidate) > max_chunk_chars and fragment:
+                    chunks.append(fragment)
+                    fragment = word
+                else:
+                    fragment = candidate
+            if fragment:
+                current = fragment
+            continue
+        candidate = f"{current} {sentence}".strip()
+        if len(candidate) > max_chunk_chars and current:
+            chunks.append(current)
+            current = sentence
+        else:
+            current = candidate
+    if current:
+        chunks.append(current)
+    return chunks
 
 
 def _limit_spoken_text(value: str) -> str:
@@ -421,12 +461,15 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                         # Oversized prompts intentionally do not create conversation history.
                         pass
 
-                    await websocket.send_text(json.dumps({
-                        "type": "text",
-                        "token": answer,
-                        "last": True,
-                        "interruptible": True,
-                    }))
+                    chunks = _split_spoken_text(answer)
+                    for index, chunk in enumerate(chunks):
+                        token = chunk if index == 0 else " " + chunk
+                        await websocket.send_text(json.dumps({
+                            "type": "text",
+                            "token": token,
+                            "last": index == len(chunks) - 1,
+                            "interruptible": True,
+                        }))
                     continue
 
                 if event_type == "end":
