@@ -391,7 +391,14 @@ export default function HomePage() {
             <span className="brand-mark">M</span> M.A.R.S.
           </div>
           <div className="topbar-actions">
-            <button className={voiceStatus?.ready && voiceStatus.phone_number ? "call-button ready" : "call-button"} onClick={() => setVoicePanelOpen(true)}><span className="call-button-icon">⌁</span><span>Call</span></button>
+            <button
+              className={voiceStatus?.ready && voiceStatus.phone_number ? "call-button ready" : "call-button"}
+              onClick={() => setVoicePanelOpen(true)}
+              aria-haspopup="dialog"
+            >
+              <span className="call-button-icon" aria-hidden="true">⌁</span>
+              <span>Call</span>
+            </button>
             <button className="top-new-chat" onClick={newChat}>＋ <span>New chat</span></button>
             <div className="mode-picker" aria-label="Choose mode">
               <button className={mode === "standard" ? "mode-option selected" : "mode-option"} onClick={() => setMode("standard")}>Standard</button>
