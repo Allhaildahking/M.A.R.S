@@ -27,7 +27,10 @@ def _model_api_key(provider: str) -> str | None:
 
 @dataclass(frozen=True)
 class Settings:
-    environment: str = os.getenv("MARS_ENV", "development")
+    environment: str = os.getenv(
+        "MARS_ENV",
+        "production" if os.getenv("MARS_API_TOKEN") else "development",
+    )
     log_level: str = os.getenv("MARS_LOG_LEVEL", "INFO")
     database_url: str = os.getenv(
         "MARS_DATABASE_URL",
