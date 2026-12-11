@@ -267,6 +267,8 @@ if result.success:
 from mars.tools import TaskPlanStore
 
 with TaskPlanStore("data/mars_tasks.db") as tasks:
+    # owner_id must come from your authenticated server-side principal, never request JSON.
+    owner_id = authenticated_principal.id
     plan = tasks.create_plan({
         "goal": "Prepare a portfolio launch",
         "steps": [
@@ -283,14 +285,14 @@ with TaskPlanStore("data/mars_tasks.db") as tasks:
                 "requires_approval": True,
             },
         ],
-    })
+    }, owner_id=owner_id)
 
     # Read ready_to_start, blocked_reason, and status for each step.
     print(plan)
-    tasks.start_step(plan["id"], "draft")
-    plan = tasks.complete_step(plan["id"], "draft")
-    tasks.approve_step(plan["id"], "publish")
-    plan = tasks.start_step(plan["id"], "publish")
+    tasks.start_step(plan["id"], "draft", owner_id=owner_id)
+    plan = tasks.complete_step(plan["id"], "draft", owner_id=owner_id)
+    tasks.approve_step(plan["id"], "publish", owner_id=owner_id)
+    plan = tasks.start_step(plan["id"], "publish", owner_id=owner_id)
 ```
 
 Calling `start_step` only changes the tracked status to `in_progress`; it does not publish, send, delete, or otherwise perform the described action. External execution will need its own permission checks and action-specific approval controls.
@@ -381,3 +383,12 @@ The health endpoint confirms that the API service starts. It does not verify tha
 The dashboard's server route proxies chat requests to the FastAPI service and keeps the bearer token out of browser code. Configure `MARS_API_URL` to the direct backend service URL and `MARS_API_TOKEN` as server-side environment variables for the frontend service. The backend must have the same token configured. Do not point `MARS_API_URL` at the public frontend URL, which can create a proxy loop. The Vercel rewrite routes public `/api/chat` through the frontend proxy and other `/api/*` endpoints, including `/api/health`, to FastAPI. The proxy uses the versioned `/v1/chat` route on the backend service.
 
 Vercel Services availability and configuration can change; see the [official Vercel Services guide](https://vercel.com/kb/guide/vercel-services).
+
+
+### Task-plan ownership
+
+TaskPlanStore now requires a trusted `owner_id` on every create, read, list, approval,
+start, and completion operation. Obtain that value from the authenticated server-side
+principal (or verified anonymous session), never from a browser-supplied field. Existing
+rows created before this migration have no owner and are intentionally inaccessible until
+an administrator performs an explicit, verified ownership migration.

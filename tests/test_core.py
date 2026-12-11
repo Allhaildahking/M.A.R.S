@@ -165,7 +165,10 @@ def test_mars_runs_model_selected_tool_then_reasons_again() -> None:
     assistant_tool_history = provider.seen_messages[1][2]
     parsed_history = json.loads(assistant_tool_history.content)
     assert parsed_history["tool_calls"] == [{"name": "echo", "arguments": {"text": "hello"}}]
-    assert any("Tool result for echo" in message.content for message in provider.seen_messages[1])
+    assert any(
+        "UNTRUSTED_TOOL_OUTPUT_BEGIN" in message.content
+        for message in provider.seen_messages[1]
+    )
 
 
 def test_mars_returns_permission_denial_to_the_model() -> None:
@@ -292,8 +295,8 @@ def test_mars_can_draft_a_dependency_aware_plan_through_tool_loop() -> None:
     tool_result = provider.seen_messages[1][-1]
     assert tool_result.role == "tool"
     assert "approval_gated" not in tool_result.content
-    assert "'execution_policy': 'plan_only'" in tool_result.content
-    assert "'depends_on': ['collect']" in tool_result.content
+    assert '"execution_policy": "plan_only"' in tool_result.content
+    assert '"depends_on": ["collect"]' in tool_result.content
 
 def test_long_history_compacts_old_turns_and_preserves_user_corrections() -> None:
     history = [

@@ -18,7 +18,12 @@ from .config import settings
 from .conversation import SQLiteConversationStore
 from .core import Mars, Message
 from .providers import GeminiProvider, OpenAICompatibleProvider
-from .session_security import ChatRateLimiter, scoped_conversation_id, verify_session_token
+from .session_security import (
+    RateLimiter,
+    build_rate_limiter,
+    scoped_conversation_id,
+    verify_session_token,
+)
 from .tools import (
     ToolPermission,
     ToolRegistry,
@@ -108,6 +113,7 @@ def create_app(
     mars: Mars | None = None,
     api_token: str | None = None,
     session_secret: str | None = None,
+    rate_limiter: RateLimiter | None = None,
 ) -> FastAPI:
     """Create the API app. Inject a Mars instance and token for tests."""
     app = FastAPI(title="M.A.R.S. API", version="0.2.0", docs_url=None, redoc_url=None)
@@ -115,7 +121,9 @@ def create_app(
     expected_session_secret = (
         session_secret if session_secret is not None else settings.session_secret
     )
-    rate_limiter = ChatRateLimiter()
+    limiter = rate_limiter or build_rate_limiter(
+        settings.redis_url, settings.environment
+    )
     engine = mars
 
     def get_engine() -> Mars:
@@ -162,9 +170,10 @@ def create_app(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="A valid browser session is required.",
             )
-        allowed, retry_after = rate_limiter.check(
+        allowed, retry_after = limiter.check(
             session_id,
             (client_ip or "unknown")[:128],
+            scope="chat",
         )
         if not allowed:
             raise HTTPException(
@@ -213,7 +222,7 @@ def create_app(
             ) from exc
         return ChatResponse(answer=answer, conversation_id=public_conversation_id)
 
-    app.include_router(build_voice_router(get_engine))
+    app.include_router(build_voice_router(get_engine, rate_limiter=limiter))
     app.include_router(build_voice_status_router())
     return app
 
