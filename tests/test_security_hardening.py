@@ -23,7 +23,7 @@ def test_prompt_injection_policy_marks_retrieved_content_as_untrusted() -> None:
 
 def test_voice_and_chat_have_separate_bounded_rate_limit_scopes() -> None:
     limiter = ChatRateLimiter()
-    for index in range(8):
+    for _ in range(8):
         assert limiter.check("call-1", "203.0.113.10", scope="voice")[0]
     allowed, retry_after = limiter.check("call-1", "203.0.113.10", scope="voice")
     assert not allowed
@@ -193,8 +193,9 @@ def test_compacted_history_is_marked_as_untrusted_context() -> None:
 
 
 def test_memory_entries_are_serialized_as_untrusted_data() -> None:
-    from mars.core import Mars
     from types import SimpleNamespace
+
+    from mars.core import Mars
     from mars.providers import EchoProvider
 
     class FakeMemory:
