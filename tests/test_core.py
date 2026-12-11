@@ -296,7 +296,7 @@ def test_mars_can_draft_a_dependency_aware_plan_through_tool_loop() -> None:
     assert tool_result.role == "tool"
     assert "approval_gated" not in tool_result.content
     assert '"execution_policy": "plan_only"' in tool_result.content
-    assert "'depends_on': ['collect']" in tool_result.content
+    assert '"depends_on": ["collect"]' in tool_result.content
 
 def test_long_history_compacts_old_turns_and_preserves_user_corrections() -> None:
     history = [
