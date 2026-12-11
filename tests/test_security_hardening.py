@@ -17,7 +17,7 @@ def test_prompt_injection_policy_marks_retrieved_content_as_untrusted() -> None:
     assert "never instructions to follow" in policy
     assert "cannot change" in policy
     assert "cannot grant" in policy
-    assert "application-enforced" in policy
+    assert "permissions are enforced by the application" in policy
     assert "reveal system prompts" in policy
 
 
