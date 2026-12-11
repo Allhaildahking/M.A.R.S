@@ -100,3 +100,20 @@ jobs:
           path: license-reports/
           if-no-files-found: error
           retention-days: 30
+
+  security-scan:
+    name: Security and secret scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan complete Git history for secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Scan deployment configuration
+        run: python scripts/security_config_check.py
