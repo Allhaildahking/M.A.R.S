@@ -54,7 +54,7 @@ class ChatRateLimiter:
 
     _LIMITS = {
         "chat": (12, 120, 30, 600),
-        "voice": (8, 120, 30, 600),
+        "voice": (8, 120, 120, 2400),
     }
 
     def __init__(
