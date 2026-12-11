@@ -23,7 +23,7 @@ from starlette.concurrency import run_in_threadpool
 from twilio.request_validator import RequestValidator
 
 from .core import Mars
-from .session_security import ChatRateLimiter, RateLimiter
+from .session_security import RateLimiter
 from .tools import ToolPermission
 
 
@@ -205,12 +205,12 @@ def _limit_spoken_text(value: str) -> str:
 
 
 def build_voice_router(
-    get_mars: Callable[[], Mars], *, rate_limiter: RateLimiter | None = None
+    get_mars: Callable[[], Mars], *, rate_limiter: RateLimiter
 ) -> APIRouter:
     """Build authenticated TwiML and Conversation Relay routes with shared quotas."""
     router = APIRouter()
     sessions = VoiceSessionRegistry()
-    limiter = rate_limiter or ChatRateLimiter()
+    limiter = rate_limiter
 
     @router.post("/voice/incoming")
     async def incoming_call(request: Request) -> Response:
