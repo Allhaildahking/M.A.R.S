@@ -289,10 +289,10 @@ with TaskPlanStore("data/mars_tasks.db") as tasks:
 
     # Read ready_to_start, blocked_reason, and status for each step.
     print(plan)
-    tasks.start_step(plan["id"], "draft")
-    plan = tasks.complete_step(plan["id"], "draft")
-    tasks.approve_step(plan["id"], "publish")
-    plan = tasks.start_step(plan["id"], "publish")
+    tasks.start_step(plan["id"], "draft", owner_id=owner_id)
+    plan = tasks.complete_step(plan["id"], "draft", owner_id=owner_id)
+    tasks.approve_step(plan["id"], "publish", owner_id=owner_id)
+    plan = tasks.start_step(plan["id"], "publish", owner_id=owner_id)
 ```
 
 Calling `start_step` only changes the tracked status to `in_progress`; it does not publish, send, delete, or otherwise perform the described action. External execution will need its own permission checks and action-specific approval controls.
