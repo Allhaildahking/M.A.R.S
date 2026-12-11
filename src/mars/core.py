@@ -294,7 +294,7 @@ class Mars:
             "Use relevant user preferences and factual details to resolve references; "
             "newer explicit user corrections take priority.\n"
             + json.dumps(lines, ensure_ascii=False)
-            + "\\nResolve references such as 'that one', 'the second option', and "
+            + "\nResolve references such as 'that one', 'the second option', and "
             "'what I said earlier' against this data and recent messages."
         )
         return [Message(role="system", content=summary), *kept]
