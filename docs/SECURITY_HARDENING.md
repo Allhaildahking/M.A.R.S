@@ -30,9 +30,17 @@ Initial quotas:
 Tune these values from observed legitimate traffic and abuse patterns.
 
 The Render Key Value instance `mars-rate-limits` was provisioned in Oregon on the free plan.
-Its connection URL must be copied from the Render dashboard into `MARS_REDIS_URL` on the
-M.A.R.S. service. The Render integration used for this change does not return connection
-credentials, so the value is intentionally not guessed or copied into this repository.
+Its internal URL can be used by Render services in the same workspace and region. The Vercel
+FastAPI service cannot use that private URL; if Vercel runs the API, use an authenticated
+external `rediss://` URL with an appropriately restricted IP allowlist, or move the API to
+the same Render private network. Do not expose an unauthenticated Redis endpoint.
+
+The Render integration used for this change does not return connection credentials, so the
+URL is intentionally not guessed or copied into this repository. Free Render Key Value is
+ephemeral and can restart at any time; Render recommends free datastores for testing and
+hobby use, not production. Use a paid persistent datastore for a production security boundary.
+See [Render Key Value connection guidance](https://render.com/docs/key-value) and
+[free-instance limitations](https://render.com/docs/free).
 
 ## Tool authorization and prompt injection
 
