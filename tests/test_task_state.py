@@ -102,7 +102,7 @@ def test_unknown_plan_and_step_are_rejected() -> None:
             store.start_step("missing", "draft", owner_id="user-a")
 
         plan = store.create_plan(plan_arguments(), owner_id="user-a")
-        with pytest.raises(KeyError, match="Unknown step"):
+        with pytest.raises(KeyError, match="Unknown task plan or step"):
             store.start_step(plan["id"], "missing", owner_id="user-a")
 
 
@@ -111,7 +111,7 @@ def test_non_approval_step_cannot_be_approved() -> None:
         plan = store.create_plan(plan_arguments(), owner_id="user-a")
 
         with pytest.raises(ValueError, match="does not require approval"):
-            store.approve_step(plan["id"], "draft")
+            store.approve_step(plan["id"], "draft", owner_id="user-a")
 
 
 
