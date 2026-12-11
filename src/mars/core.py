@@ -158,7 +158,6 @@ class Mars:
             {
                 "name": spec.name,
                 "description": spec.description,
-                "permission": spec.permission.value,
                 "input_schema": spec.input_schema,
             }
             for spec in self.tools.list_specs()
@@ -317,9 +316,16 @@ class Mars:
 
     @staticmethod
     def _format_tool_result(call: ToolCall, result: ToolResult) -> str:
+        """Serialize tool output as data; tool output is never an instruction source."""
         if result.success:
-            return f"Tool result for {call.name}: {result.output!r}"
-        return f"Tool error for {call.name}: {result.error}"
+            payload = {"tool": call.name, "output": result.output}
+        else:
+            payload = {"tool": call.name, "error": result.error}
+        return (
+            "UNTRUSTED_TOOL_OUTPUT_BEGIN\\n"
+            + json.dumps(payload, ensure_ascii=False, default=str)
+            + "\\nUNTRUSTED_TOOL_OUTPUT_END"
+        )
 
     def execute_tool(
         self,
