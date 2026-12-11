@@ -165,7 +165,7 @@ def test_mars_runs_model_selected_tool_then_reasons_again() -> None:
     assistant_tool_history = provider.seen_messages[1][2]
     parsed_history = json.loads(assistant_tool_history.content)
     assert parsed_history["tool_calls"] == [{"name": "echo", "arguments": {"text": "hello"}}]
-    assert any("Tool result for echo" in message.content for message in provider.seen_messages[1])
+    assert any("UNTRUSTED_TOOL_OUTPUT_BEGIN" in message.content for message in provider.seen_messages[1])
 
 
 def test_mars_returns_permission_denial_to_the_model() -> None:
