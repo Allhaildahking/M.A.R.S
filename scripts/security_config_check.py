@@ -6,7 +6,7 @@ import json
 import re
 import subprocess
 import sys
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 SECRET_KEY = re.compile(r"(?:secret|password|token|api[_-]?key|auth[_-]?token)", re.I)
@@ -60,13 +60,13 @@ def main() -> int:
         if path.startswith("frontend/") and path.endswith(
             (".ts", ".tsx", ".js", ".jsx", ".mjs", ".json")
         ):
-            source = open(path, encoding="utf-8").read()
+            source = Path(path).read_text(encoding="utf-8")
             if PUBLIC_SECRET_ENV.search(source):
                 findings.append(
                     f"{path} references a secret-like NEXT_PUBLIC_ variable"
                 )
 
-    config_path = PurePosixPath("vercel.json")
+    config_path = Path("vercel.json")
     if config_path.exists():
         config = json.loads(config_path.read_text(encoding="utf-8"))
         findings.extend(inspect_config(config))
