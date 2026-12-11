@@ -92,8 +92,8 @@ class ChatRateLimiter:
             limits = (
                 (60.0, 8, "voice session minute"),
                 (86400.0, 120, "voice session day"),
-                (60.0, 30, "voice IP minute"),
-                (86400.0, 600, "voice IP day"),
+                (60.0, 120, "voice IP minute"),
+                (86400.0, 2400, "voice IP day"),
             )
         now = self.clock()
         keys = (
@@ -172,7 +172,7 @@ class RedisRateLimiter:
 
     _LIMITS = {
         "chat": ((60000, 12), (86400000, 120), (60000, 30), (86400000, 600)),
-        "voice": ((60000, 8), (86400000, 120), (60000, 30), (86400000, 600)),
+        "voice": ((60000, 8), (86400000, 120), (60000, 120), (86400000, 2400)),
     }
 
     def __init__(self, redis_client: object, *, prefix: str = "mars:rate-limit") -> None:
