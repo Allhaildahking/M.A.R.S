@@ -29,7 +29,8 @@ _CORRECTION_SIGNAL = re.compile(
     re.IGNORECASE,
 )
 _REFERENCE_SIGNAL = re.compile(
-    r"\b(?:options?|choices?|alternatives?|versions?|directions?|recommend|selected|decided|decision|plan|step\s+\d+)\b",
+    r"\b(?:options?|choices?|alternatives?|versions?|directions?|recommend|"
+    r"selected|decided|decision|plan|step\s+\d+)\b",
     re.IGNORECASE,
 )
 
