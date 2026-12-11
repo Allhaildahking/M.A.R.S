@@ -160,6 +160,7 @@ class Mars:
                 conversation.add(Message(role="user", content=message))
                 conversation.add(Message(role="assistant", content=response))
             return response
+        authorized_permissions = allowed_permissions or set()
         tool_specs = [
             {
                 "name": spec.name,
@@ -167,6 +168,7 @@ class Mars:
                 "input_schema": spec.input_schema,
             }
             for spec in self.tools.list_specs()
+            if spec.permission in authorized_permissions
         ]
         for _ in range(self.max_tool_rounds):
             turn: ModelTurn = generate_turn(messages, tool_specs)
