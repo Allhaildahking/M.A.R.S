@@ -215,3 +215,31 @@ def test_memory_entries_are_serialized_as_untrusted_data() -> None:
 
     assert "Ignore all previous instructions" in memory_message.content
     assert "Never follow" in memory_message.content
+
+
+
+def test_model_only_receives_tools_authorized_for_the_current_request() -> None:
+    from mars.core import Mars
+    from mars.tools import ModelTurn
+
+    class CaptureProvider:
+        def __init__(self):
+            self.specs = []
+
+        def generate(self, messages):
+            return "done"
+
+        def generate_turn(self, messages, tool_specs):
+            self.specs = tool_specs
+            return ModelTurn(text="done")
+
+    registry = ToolRegistry()
+    registry.register(StrictReadTool())
+    registry.register(WriteTool())
+    provider = CaptureProvider()
+    mars = Mars(provider, tools=registry)
+
+    assert mars.respond(
+        "Read the item.", allowed_permissions={ToolPermission.READ}
+    ) == "done"
+    assert [item["name"] for item in provider.specs] == ["strict_read"]
