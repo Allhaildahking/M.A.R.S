@@ -322,9 +322,9 @@ class Mars:
         else:
             payload = {"tool": call.name, "error": result.error}
         return (
-            "UNTRUSTED_TOOL_OUTPUT_BEGIN\\n"
+            "UNTRUSTED_TOOL_OUTPUT_BEGIN\n"
             + json.dumps(payload, ensure_ascii=False, default=str)
-            + "\\nUNTRUSTED_TOOL_OUTPUT_END"
+            + "\nUNTRUSTED_TOOL_OUTPUT_END"
         )
 
     def execute_tool(
