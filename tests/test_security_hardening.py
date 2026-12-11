@@ -138,14 +138,19 @@ def test_model_arguments_cannot_escalate_tool_permissions() -> None:
     registry = ToolRegistry()
     registry.register(tool)
 
-    result = registry.execute(
+    denied = registry.execute(
+        "write_item", {"item_id": "123"}, allowed_permissions={ToolPermission.READ}
+    )
+    forged = registry.execute(
         "write_item",
         {"item_id": "123", "permission": "external_action"},
-        allowed_permissions={ToolPermission.READ},
+        allowed_permissions={ToolPermission.WRITE},
     )
 
-    assert result.success is False
-    assert "Permission denied" in (result.error or "")
+    assert denied.success is False
+    assert "Permission denied" in (denied.error or "")
+    assert forged.success is False
+    assert "Invalid arguments" in (forged.error or "")
     assert tool.calls == 0
 
 
