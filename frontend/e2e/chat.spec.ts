@@ -137,7 +137,7 @@ test("signs up, sends, persists, restores and deletes a conversation", async ({ 
   await page.getByRole("button", { name: "New chat" }).first().click();
   await expect(page.getByText("What are we working on?")).toBeVisible();
   await page.reload();
-  await authenticate(page);
+  await expect(page.getByRole("textbox", { name: "Message M.A.R.S." })).toBeVisible();
   await page.locator(".history-open").filter({ hasText: "Remember the dark interface" }).click();
   await expect(page.getByText("The dark interface is saved.")).toBeVisible();
 
