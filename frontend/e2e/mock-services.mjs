@@ -43,7 +43,7 @@ const server = createServer(async (req, res) => {
   const origin = req.headers.origin || "http://127.0.0.1:3000";
   res.setHeader("Access-Control-Allow-Origin", origin);
   res.setHeader("Vary", "Origin");
-  res.setHeader("Access-Control-Allow-Headers", "apikey,authorization,content-type,prefer,x-client-info,x-supabase-api-version");
+  res.setHeader("Access-Control-Allow-Headers", "apikey,authorization,content-type,prefer,accept-profile,content-profile,x-client-info,x-supabase-api-version");
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS");
   res.setHeader("Access-Control-Expose-Headers", "content-range,content-location");
   if (req.method === "OPTIONS") return noContent(res);
