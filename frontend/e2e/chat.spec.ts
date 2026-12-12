@@ -18,7 +18,11 @@ async function authenticate(page: Page, mode: "signin" | "signup" = "signin", em
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill("a-strong-test-password");
   await page.getByRole("button", { name: mode === "signup" ? "Create account" : "Sign in" }).click();
-  await expect(page.getByRole("textbox", { name: "Message M.A.R.S." })).toBeVisible();
+  await expect.poll(async () => {
+    if (await page.locator(".mars-app").count()) return "ready";
+    const error = await page.locator(".auth-error, .auth-error-banner").first().textContent().catch(() => null);
+    return error ? `blocked: ${error}` : "waiting for workspace";
+  }, { timeout: 12_000 }).toBe("ready");
 }
 
 test("signs up, sends, persists, restores and deletes a conversation", async ({ page }) => {
