@@ -1,11 +1,7 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-const ownerA = { id: "11111111-1111-4111-8111-111111111111", email: "owner@example.com" };
-const ownerB = { id: "22222222-2222-4222-8222-222222222222", email: "other@example.com" };
-
-async function json(route: Route, body: unknown, status = 200) {
-  await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-}
+const ownerA = "owner@example.com";
+const ownerB = "other@example.com";
 
 test.beforeEach(async ({ page, request }) => {
   await page.addInitScript(() => {
@@ -17,10 +13,8 @@ test.beforeEach(async ({ page, request }) => {
   await request.post("http://127.0.0.1:4011/__reset");
 });
 
-async function authenticate(page: Page, mode: "signin" | "signup" = "signin", email = ownerA.email) {
-  if (mode === "signup") {
-    await page.getByRole("button", { name: /New to M.A.R.S./ }).click();
-  }
+async function authenticate(page: Page, mode: "signin" | "signup" = "signin", email = ownerA) {
+  if (mode === "signup") await page.getByRole("button", { name: /New to M.A.R.S./ }).click();
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill("a-strong-test-password");
   await page.getByRole("button", { name: mode === "signup" ? "Create account" : "Sign in" }).click();
@@ -30,7 +24,6 @@ async function authenticate(page: Page, mode: "signin" | "signup" = "signin", em
 test("signs up, sends, persists, restores and deletes a conversation", async ({ page }) => {
   await page.goto("/");
   await authenticate(page, "signup");
-
   await page.getByRole("textbox", { name: "Message M.A.R.S." }).fill("Remember the dark interface");
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page.getByText("The dark interface is saved.")).toBeVisible();
@@ -48,9 +41,6 @@ test("signs up, sends, persists, restores and deletes a conversation", async ({ 
 });
 
 test("renders assistant Markdown as formatted content", async ({ page }) => {
-  await page.route("**/api/chat", (route) => route.fulfill({
-    json: { answer: "# Research findings\n\nThe **verified result** is ready.\n\n- First point\n- Second point" },
-  }));
   await page.goto("/");
   await authenticate(page);
   await page.getByRole("textbox", { name: "Message M.A.R.S." }).fill("Summarize the findings");
@@ -61,8 +51,6 @@ test("renders assistant Markdown as formatted content", async ({ page }) => {
 });
 
 test("keeps the composer fixed while a long transcript scrolls", async ({ page }) => {
-  const longAnswer = Array.from({ length: 42 }, (_, index) => `Paragraph ${index + 1}: ${"Long transcript content. ".repeat(18)}`).join("\n\n");
-  await page.route("**/api/chat", (route) => route.fulfill({ json: { answer: longAnswer } }));
   await page.goto("/");
   await authenticate(page);
   await page.getByRole("textbox", { name: "Message M.A.R.S." }).fill("Create a long response");
@@ -98,6 +86,6 @@ test("isolates saved conversations between two authenticated users", async ({ pa
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page.getByText("Private to the first account.")).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
-  await authenticate(page, "signin", ownerB.email);
+  await authenticate(page, "signin", ownerB);
   await expect(page.locator(".history-open").filter({ hasText: "First account private chat" })).toHaveCount(0);
 });
