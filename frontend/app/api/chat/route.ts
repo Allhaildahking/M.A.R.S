@@ -176,6 +176,29 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Authentication service is temporarily unavailable." }, { status: 503 });
   }
 
+  if (typeof body.conversation_id !== "string" || !body.conversation_id) {
+    return NextResponse.json({ error: "A saved conversation is required." }, { status: 400 });
+  }
+  try {
+    const ownershipUrl = new URL("/rest/v1/chat_conversations", supabaseUrl);
+    ownershipUrl.searchParams.set("id", `eq.${body.conversation_id}`);
+    ownershipUrl.searchParams.set("select", "id");
+    const ownershipResponse = await fetch(ownershipUrl, {
+      headers: { apikey: supabaseKey, Authorization: `Bearer ${accessToken}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!ownershipResponse.ok) {
+      return NextResponse.json({ error: "Could not verify conversation ownership." }, { status: 503 });
+    }
+    const ownedRows: unknown = await ownershipResponse.json();
+    if (!Array.isArray(ownedRows) || ownedRows.length !== 1) {
+      return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
+    }
+  } catch {
+    return NextResponse.json({ error: "Conversation ownership service is unavailable." }, { status: 503 });
+  }
+
   const apiUrl = process.env.MARS_BACKEND_INTERNAL_URL || process.env.MARS_API_URL;
   const apiToken = process.env.MARS_API_TOKEN;
   const sessionSecret = process.env.MARS_SESSION_SECRET;
