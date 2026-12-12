@@ -120,3 +120,5 @@ html,body{height:100%;overflow:hidden}
 .account-email,.account-note{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#92939b;font-size:11px}
 .signout-button{border:1px solid rgba(255,255,255,.12);border-radius:8px;background:transparent;color:#c5c6cb;padding:7px 10px;font-size:11px;cursor:pointer}
 @media(max-width:640px){.account-email{display:none}.auth-card{padding:26px 22px}.account-note{max-width:140px}}
+
+.auth-error-banner{margin:8px 24px 0;padding:9px 12px;border:1px solid rgba(220,100,100,.22);border-radius:8px;background:rgba(120,35,35,.12);color:#e6a3a3;font-size:12px}
