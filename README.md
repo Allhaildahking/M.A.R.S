@@ -392,3 +392,8 @@ start, and completion operation. Obtain that value from the authenticated server
 principal (or verified anonymous session), never from a browser-supplied field. Existing
 rows created before this migration have no owner and are intentionally inaccessible until
 an administrator performs an explicit, verified ownership migration.
+
+
+## Authentication and conversation persistence
+
+M.A.R.S. uses Supabase Auth for email/password accounts and Postgres for account-scoped chat history. See [Supabase Auth and persistence setup](docs/SUPABASE_AUTH_PERSISTENCE.md) for environment variables, redirect URLs, RLS policies, migration, and verification details.
