@@ -161,7 +161,7 @@ export async function POST(request: NextRequest) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   const authorization = request.headers.get("authorization") || "";
-  const accessToken = authorization.match(/^Bearer\\s+(.+)$/i)?.[1];
+  const accessToken = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
   if (!supabaseUrl || !supabaseKey || !accessToken) return NextResponse.json({ error: "Sign in is required to use M.A.R.S." }, { status: 401 });
   let authenticatedUser: { id?: string };
   try {
