@@ -158,6 +158,24 @@ export async function POST(request: NextRequest) {
   }
 
   const boundedHistory = boundHistory(history);
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const authorization = request.headers.get("authorization") || "";
+  const accessToken = authorization.match(/^Bearer\\s+(.+)$/i)?.[1];
+  if (!supabaseUrl || !supabaseKey || !accessToken) return NextResponse.json({ error: "Sign in is required to use M.A.R.S." }, { status: 401 });
+  let authenticatedUser: { id?: string };
+  try {
+    const authResponse = await fetch(new URL("/auth/v1/user", supabaseUrl), {
+      headers: { apikey: supabaseKey, Authorization: `Bearer ${accessToken}` },
+      cache: "no-store", signal: AbortSignal.timeout(10_000),
+    });
+    if (!authResponse.ok) return NextResponse.json({ error: "Your session is invalid or expired. Please sign in again." }, { status: 401 });
+    authenticatedUser = await authResponse.json();
+    if (typeof authenticatedUser.id !== "string") return NextResponse.json({ error: "Could not verify your account." }, { status: 401 });
+  } catch {
+    return NextResponse.json({ error: "Authentication service is temporarily unavailable." }, { status: 503 });
+  }
+
   const apiUrl = process.env.MARS_BACKEND_INTERNAL_URL || process.env.MARS_API_URL;
   const apiToken = process.env.MARS_API_TOKEN;
   const sessionSecret = process.env.MARS_SESSION_SECRET;
@@ -187,6 +205,7 @@ export async function POST(request: NextRequest) {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiToken}`,
         "X-MARS-Session": sessionToken,
+        "X-MARS-Authenticated-User": authenticatedUser.id!,
         "X-MARS-Client-IP": clientIp.slice(0, 128),
       },
       body: JSON.stringify({
