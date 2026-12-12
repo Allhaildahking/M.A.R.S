@@ -49,7 +49,7 @@ const server = createServer(async (req, res) => {
   if (req.method === "OPTIONS") return noContent(res);
   const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
   const method = req.method || "GET";
-  if (url.pathname === "/__reset" && method === "POST") { conversations.splice(0); messages.splice(0); sequence = 0; return noContent(res); }
+  if (url.pathname === "/__reset" && method === "POST") { conversations.splice(0); messages.splice(0); users.clear(); sequence = 0; return noContent(res); }
   if (url.pathname === "/health" || url.pathname === "/api/health") return send(res, 200, { status: "ok", service: "mars-api" });
   if (url.pathname === "/auth/v1/signup" && method === "POST") {
     const body = await bodyJson(req);
