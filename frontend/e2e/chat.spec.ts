@@ -13,7 +13,7 @@ test.beforeEach(async ({ page, request }) => {
   await request.post("http://127.0.0.1:4011/__reset");
 });
 
-async function authenticate(page: Page, mode: "signin" | "signup" = "signin", email = ownerA) {
+async function authenticate(page: Page, mode: "signin" | "signup" = "signup", email = ownerA) {
   if (mode === "signup") await page.getByRole("button", { name: /New to M.A.R.S./ }).click();
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill("a-strong-test-password");
@@ -21,7 +21,8 @@ async function authenticate(page: Page, mode: "signin" | "signup" = "signin", em
   await expect.poll(async () => {
     if (await page.locator(".mars-app").count()) return "ready";
     const error = await page.locator(".auth-error, .auth-error-banner").first().textContent().catch(() => null);
-    return error ? `blocked: ${error}` : "waiting for workspace";
+    if (error) return `blocked: ${error}`;
+    return (await page.locator("body").innerText()).slice(0, 300);
   }, { timeout: 12_000 }).toBe("ready");
 }
 
@@ -90,6 +91,14 @@ test("isolates saved conversations between two authenticated users", async ({ pa
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page.getByText("Private to the first account.")).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
-  await authenticate(page, "signin", ownerB);
+  await authenticate(page, "signup", ownerB);
   await expect(page.locator(".history-open").filter({ hasText: "First account private chat" })).toHaveCount(0);
+});
+
+test("signs back in with an existing account", async ({ page }) => {
+  await page.goto("/");
+  await authenticate(page, "signup");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await authenticate(page, "signin", ownerA);
+  await expect(page.getByRole("textbox", { name: "Message M.A.R.S." })).toBeVisible();
 });
