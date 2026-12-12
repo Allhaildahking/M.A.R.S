@@ -14,8 +14,10 @@ test.beforeEach(async ({ page }) => {
   let sequence = 0;
 
   await page.addInitScript(() => {
-    window.localStorage.clear();
-    window.sessionStorage.clear();
+    if (window.sessionStorage.getItem("mars.e2e.initialized") !== "1") {
+      window.localStorage.clear();
+      window.sessionStorage.setItem("mars.e2e.initialized", "1");
+    }
   });
   await page.route("**/api/health", (route) =>
     route.fulfill({ json: { status: "ok", service: "mars-api" } }),
@@ -34,7 +36,7 @@ test.beforeEach(async ({ page }) => {
     expires_at: Math.floor(Date.now() / 1000) + 3600,
     refresh_token: "mock-refresh-token", user: makeUser(email),
   });
-  await page.route("**/auth/v1/token?grant_type=password", async (route) => {
+  await page.route("**/auth/v1/token*", async (route) => {
     const body = route.request().postDataJSON() as { email: string };
     await json(route, makeSession(body.email));
   });
