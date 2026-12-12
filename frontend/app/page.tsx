@@ -184,20 +184,27 @@ export default function HomePage() {
     if (container && stickToBottom.current) container.scrollTop = container.scrollHeight;
   }, [messages, sending, currentChatId]);
 
-  function newChat() {
-    const next = makeChat();
-    setChats((current) => [next, ...current].slice(0, 100));
-    setCurrentChatId(next.id);
-    setMessages([]);
-    setPrompt("");
-    setHistoryOpen(false);
-    stickToBottom.current = true;
-    void getSupabaseClient().from("chat_conversations").insert({ title: "New chat" }).select("id,title,updated_at").single().then(({ data, error }) => {
-      if (error || !data) { setAuthError(error?.message || "Could not create conversation."); return; }
-      const created: ChatEntry = { id: data.id, title: data.title, messages: [], updatedAt: new Date(data.updated_at).getTime() };
-      setChats((current) => [created, ...current]); setCurrentChatId(created.id); activeChatIdRef.current = created.id;
-    });
-    requestAnimationFrame(() => composerRef.current?.focus());
+  async function newChat() {
+    try {
+      const { data, error } = await getSupabaseClient()
+        .from("chat_conversations")
+        .insert({ title: "New chat" })
+        .select("id,title,updated_at")
+        .single();
+      if (error || !data) throw error || new Error("Could not create conversation.");
+      const next: ChatEntry = { id: data.id, title: data.title, messages: [], updatedAt: new Date(data.updated_at).getTime() };
+      setChats((current) => [next, ...current].slice(0, 100));
+      setCurrentChatId(next.id);
+      activeChatIdRef.current = next.id;
+      setMessages([]);
+      setPrompt("");
+      setHistoryOpen(false);
+      setAuthError("");
+      stickToBottom.current = true;
+      requestAnimationFrame(() => composerRef.current?.focus());
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Could not create conversation.");
+    }
   }
 
   function openChat(chat: ChatEntry) {
@@ -210,17 +217,29 @@ export default function HomePage() {
   }
 
   async function deleteChat(chatId: string) {
-    const { error } = await getSupabaseClient().from("chat_conversations").delete().eq("id", chatId);
-    if (error) { setAuthError(error.message); return; }
-    const remaining = chats.filter((chat) => chat.id !== chatId);
-    if (chatId === currentChatId) {
-      const next = remaining[0] || makeChat();
-      setChats(remaining.length ? remaining : [next]);
-      setCurrentChatId(next.id);
-      setMessages(next.messages);
-
-    } else {
-      setChats(remaining);
+    try {
+      const { error } = await getSupabaseClient().from("chat_conversations").delete().eq("id", chatId);
+      if (error) throw error;
+      const remaining = chats.filter((chat) => chat.id !== chatId);
+      if (chatId === currentChatId) {
+        if (remaining.length) {
+          setChats(remaining);
+          setCurrentChatId(remaining[0].id);
+          setMessages(remaining[0].messages);
+        } else {
+          const { data, error: createError } = await getSupabaseClient()
+            .from("chat_conversations").insert({ title: "New chat" })
+            .select("id,title,updated_at").single();
+          if (createError || !data) throw createError || new Error("Could not create a new conversation.");
+          const next: ChatEntry = { id: data.id, title: data.title, messages: [], updatedAt: new Date(data.updated_at).getTime() };
+          setChats([next]); setCurrentChatId(next.id); activeChatIdRef.current = next.id; setMessages([]);
+        }
+      } else {
+        setChats(remaining);
+      }
+      setAuthError("");
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Could not delete conversation.");
     }
   }
 
