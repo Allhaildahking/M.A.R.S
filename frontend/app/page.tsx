@@ -297,7 +297,7 @@ export default function HomePage() {
       if (typeof payload.answer !== "string") throw new Error("The backend returned an unexpected response.");
       appendToChat(requestChatId, { role: "assistant", content: payload.answer });
       const { error: saveAssistantError } = await client.from("chat_messages").insert({ conversation_id: requestChatId, role: "assistant", content: payload.answer });
-      if (saveAssistantError) throw new Error(`Reply received, but could not save it: ${saveAssistantError.message}`);
+      if (saveAssistantError) setAuthError(`Reply received, but could not save it: ${saveAssistantError.message}`);
       setApiStatus("connected");
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : "Could not reach M.A.R.S.";
@@ -331,6 +331,7 @@ export default function HomePage() {
   const recentChats = [...chats].sort((a, b) => b.updatedAt - a.updatedAt);
 
   if (!authReady) return <main className="auth-screen"><div className="auth-card"><span className="brand-mark">M</span><h1>Opening your workspace</h1><p>Checking your secure session…</p></div></main>;
+  if (user && !historyReady) return <main className="auth-screen"><div className="auth-card"><span className="brand-mark">M</span><h1>{authError ? "Workspace unavailable." : "Loading your conversations."}</h1><p className="auth-copy">{authError || "Restoring your saved M.A.R.S. history…"}</p>{authError && <button className="auth-submit" onClick={() => window.location.reload()}>Retry</button>}</div></main>;
   if (!user) return (
     <main className="auth-screen">
       <form className="auth-card" onSubmit={submitAuth}>
