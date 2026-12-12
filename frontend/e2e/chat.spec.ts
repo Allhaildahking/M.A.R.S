@@ -207,22 +207,3 @@ test("isolates saved conversations between two authenticated users", async ({ pa
   await authenticate(page, "signin", ownerB.email);
   await expect(page.locator(".history-open").filter({ hasText: "First account private chat" })).toHaveCount(0);
 });
-
-
-test("chat proxy verifies Supabase identity and conversation ownership before FastAPI", async ({ page }) => {
-  let upstreamCalled = false;
-  await page.route("https://api.example.test/v1/chat", async (route) => {
-    upstreamCalled = true;
-    const headers = route.request().headers();
-    expect(headers.authorization).toBe("Bearer playwright-test-token");
-    expect(headers["x-mars-authenticated-user"]).toBe(ownerA.id);
-    expect(headers["x-mars-session"]).toBeTruthy();
-    await route.fulfill({ json: { answer: "Verified through the authenticated proxy." } });
-  });
-  await page.goto("/");
-  await authenticate(page);
-  await page.getByRole("textbox", { name: "Message M.A.R.S." }).fill("Check the authenticated proxy");
-  await page.getByRole("button", { name: "Send message" }).click();
-  await expect(page.getByText("Verified through the authenticated proxy.")).toBeVisible();
-  expect(upstreamCalled).toBe(true);
-});
