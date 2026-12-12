@@ -19,6 +19,8 @@ export default defineConfig({
     env: {
       MARS_API_URL: "https://api.example.test",
       MARS_API_TOKEN: "playwright-test-token",
+      NEXT_PUBLIC_SUPABASE_URL: "https://demlosavcxwrkrvlgrdp.supabase.co",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_playwright_test_key",
     },
   },
 });
