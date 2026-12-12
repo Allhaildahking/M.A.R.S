@@ -2,6 +2,8 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import MarkdownText from "../components/markdown-text";
+import { getSupabaseClient } from "../lib/supabase";
+import type { User } from "@supabase/supabase-js";
 
 type Mode = "standard" | "dev";
 type Message = { role: "user" | "assistant"; content: string };
@@ -69,6 +71,13 @@ function validMessages(value: unknown): value is Message[] {
 
 export default function HomePage() {
   const [mode, setMode] = useState<Mode>("standard");
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState("");
   const [prompt, setPrompt] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [chats, setChats] = useState<ChatEntry[]>([]);
@@ -84,54 +93,71 @@ export default function HomePage() {
   activeChatIdRef.current = currentChatId;
 
   useEffect(() => {
-    let restored: ChatEntry[] = [];
-    let selectedId = "";
+    let active = true;
+    let subscription: { unsubscribe: () => void } | undefined;
     try {
-      const saved = window.localStorage.getItem(CHATS_STORAGE_KEY);
-      const parsed: unknown = saved ? JSON.parse(saved) : [];
-      if (Array.isArray(parsed)) {
-        restored = parsed.filter((item): item is ChatEntry =>
-          item && typeof item.id === "string" && typeof item.title === "string" &&
-          validMessages(item.messages) && typeof item.updatedAt === "number",
-        ).slice(0, 100);
-      }
-      selectedId = window.localStorage.getItem(CURRENT_CHAT_KEY) || "";
-      if (!restored.length) {
-        const legacyRaw = window.localStorage.getItem(LEGACY_CHAT_KEY);
-        const legacy: unknown = legacyRaw ? JSON.parse(legacyRaw) : [];
-        const initial = makeChat();
-        if (validMessages(legacy) && legacy.length) {
-          initial.messages = legacy;
-          initial.title = titleFrom(legacy);
-        }
-        const oldId = window.localStorage.getItem(LEGACY_CONVERSATION_KEY);
-        if (oldId && oldId.length <= 128) initial.id = oldId;
-        restored = [initial];
-        selectedId = initial.id;
-      }
-    } catch {
-      restored = [makeChat()];
-      selectedId = restored[0].id;
+      const client = getSupabaseClient();
+      client.auth.getSession().then(({ data, error }) => {
+        if (!active) return;
+        if (error) setAuthError(error.message);
+        setUser(data.session?.user ?? null);
+        setAuthReady(true);
+      }).catch((error: unknown) => {
+        if (active) { setAuthError(error instanceof Error ? error.message : "Could not restore your session."); setAuthReady(true); }
+      });
+      const auth = client.auth.onAuthStateChange((_event, session) => {
+        if (!active) return;
+        setUser(session?.user ?? null); setAuthReady(true); setAuthError("");
+      });
+      subscription = auth.data.subscription;
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Supabase is not configured.");
+      setAuthReady(true);
     }
-    if (!restored.some((chat) => chat.id === selectedId)) selectedId = restored[0].id;
-    const active = restored.find((chat) => chat.id === selectedId) || restored[0];
-    setChats(restored);
-    setCurrentChatId(active.id);
-    setMessages(active.messages);
-    setHistoryReady(true);
+    return () => { active = false; subscription?.unsubscribe(); };
   }, []);
 
   useEffect(() => {
-    if (!historyReady) return;
-    try {
-      window.localStorage.setItem(CHATS_STORAGE_KEY, JSON.stringify(chats.slice(0, 100)));
-      window.localStorage.setItem(CURRENT_CHAT_KEY, currentChatId);
-      window.localStorage.setItem(LEGACY_CHAT_KEY, JSON.stringify(messages.slice(-200)));
-      window.localStorage.setItem(LEGACY_CONVERSATION_KEY, currentChatId);
-    } catch {
-      // Local history is best-effort; the current chat remains usable.
+    if (!authReady || !user) {
+      setHistoryReady(false); setChats([]); setMessages([]); setCurrentChatId("");
+      return;
     }
-  }, [chats, currentChatId, messages, historyReady]);
+    let active = true;
+    async function restoreFromDatabase() {
+      try {
+        const client = getSupabaseClient();
+        const { data: rows, error } = await client.from("chat_conversations").select("id,title,updated_at").order("updated_at", { ascending: false }).limit(100);
+        if (error) throw error;
+        const ids = (rows ?? []).map((row) => row.id as string);
+        let messageRows: Array<{ conversation_id: string; role: "user" | "assistant"; content: string }> = [];
+        if (ids.length) {
+          const result = await client.from("chat_messages").select("conversation_id,role,content").in("conversation_id", ids).order("created_at", { ascending: true });
+          if (result.error) throw result.error;
+          messageRows = (result.data ?? []) as typeof messageRows;
+        }
+        if (!active) return;
+        let restored: ChatEntry[] = (rows ?? []).map((row) => ({
+          id: row.id as string, title: row.title as string,
+          messages: messageRows.filter((item) => item.conversation_id === row.id).map(({ role, content }) => ({ role, content })),
+          updatedAt: new Date(row.updated_at as string).getTime(),
+        }));
+        if (!restored.length) {
+          const { data: created, error: createError } = await client.from("chat_conversations").insert({ title: "New chat" }).select("id,title,updated_at").single();
+          if (createError) throw createError;
+          restored = [{ id: created.id, title: created.title, messages: [], updatedAt: new Date(created.updated_at).getTime() }];
+        }
+        if (!active) return;
+        const selected = restored[0];
+        setChats(restored); setCurrentChatId(selected.id); setMessages(selected.messages); setHistoryReady(true); setAuthError("");
+      } catch (error) {
+        if (!active) return;
+        setAuthError(error instanceof Error ? error.message : "Could not load saved conversations.");
+        setHistoryReady(false);
+      }
+    }
+    void restoreFromDatabase();
+    return () => { active = false; };
+  }, [authReady, user?.id]);
 
   useEffect(() => {
     if (!historyReady || !currentChatId) return;
@@ -166,7 +192,11 @@ export default function HomePage() {
     setPrompt("");
     setHistoryOpen(false);
     stickToBottom.current = true;
-    window.localStorage.setItem(CURRENT_CHAT_KEY, next.id);
+    void getSupabaseClient().from("chat_conversations").insert({ title: "New chat" }).select("id,title,updated_at").single().then(({ data, error }) => {
+      if (error || !data) { setAuthError(error?.message || "Could not create conversation."); return; }
+      const created: ChatEntry = { id: data.id, title: data.title, messages: [], updatedAt: new Date(data.updated_at).getTime() };
+      setChats((current) => [created, ...current]); setCurrentChatId(created.id); activeChatIdRef.current = created.id;
+    });
     requestAnimationFrame(() => composerRef.current?.focus());
   }
 
@@ -176,17 +206,19 @@ export default function HomePage() {
     setPrompt("");
     setHistoryOpen(false);
     stickToBottom.current = true;
-    window.localStorage.setItem(CURRENT_CHAT_KEY, chat.id);
+
   }
 
-  function deleteChat(chatId: string) {
+  async function deleteChat(chatId: string) {
+    const { error } = await getSupabaseClient().from("chat_conversations").delete().eq("id", chatId);
+    if (error) { setAuthError(error.message); return; }
     const remaining = chats.filter((chat) => chat.id !== chatId);
     if (chatId === currentChatId) {
       const next = remaining[0] || makeChat();
       setChats(remaining.length ? remaining : [next]);
       setCurrentChatId(next.id);
       setMessages(next.messages);
-      window.localStorage.setItem(CURRENT_CHAT_KEY, next.id);
+
     } else {
       setChats(remaining);
     }
@@ -225,30 +257,79 @@ export default function HomePage() {
     setPrompt("");
     appendToChat(requestChatId, { role: "user", content: value });
     setSending(true);
+    let userMessageSaved = false;
     if (composerRef.current) composerRef.current.style.height = "auto";
 
     try {
+      const client = getSupabaseClient();
+      const { data: sessionData, error: sessionError } = await client.auth.getSession();
+      if (sessionError || !sessionData.session) throw new Error("Your session expired. Please sign in again.");
+      const { error: saveUserError } = await client.from("chat_messages").insert({ conversation_id: requestChatId, role: "user", content: value });
+      if (saveUserError) throw saveUserError;
+      userMessageSaved = true;
+      await client.from("chat_conversations").update({ title: titleFrom([...messages, { role: "user", content: value }]), updated_at: new Date().toISOString() }).eq("id", requestChatId);
       const response = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionData.session.access_token}` },
         body: JSON.stringify({ message: value, conversation_id: requestChatId, history: outgoingHistory, mode }),
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(typeof payload.error === "string" ? payload.error : "M.A.R.S. could not complete the request.");
       if (typeof payload.answer !== "string") throw new Error("The backend returned an unexpected response.");
       appendToChat(requestChatId, { role: "assistant", content: payload.answer });
+      const { error: saveAssistantError } = await client.from("chat_messages").insert({ conversation_id: requestChatId, role: "assistant", content: payload.answer });
+      if (saveAssistantError) throw new Error(`Reply received, but could not save it: ${saveAssistantError.message}`);
       setApiStatus("connected");
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : "Could not reach M.A.R.S.";
       appendToChat(requestChatId, { role: "assistant", content: errorMessage });
+      if (userMessageSaved) {
+        const { data: savedSession } = await getSupabaseClient().auth.getSession();
+        if (savedSession.session) await getSupabaseClient().from("chat_messages").insert({ conversation_id: requestChatId, role: "assistant", content: errorMessage });
+      }
       setApiStatus("disconnected");
     } finally {
       setSending(false);
     }
   }
 
+  async function submitAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setAuthBusy(true); setAuthError("");
+    try {
+      const client = getSupabaseClient();
+      if (authMode === "signup") {
+        const { data, error } = await client.auth.signUp({ email: authEmail.trim(), password: authPassword, options: { emailRedirectTo: window.location.origin } });
+        if (error) throw error;
+        if (!data.session) setAuthError("Account created. Check your email to confirm it, then sign in.");
+      } else {
+        const { error } = await client.auth.signInWithPassword({ email: authEmail.trim(), password: authPassword });
+        if (error) throw error;
+      }
+    } catch (error) { setAuthError(error instanceof Error ? error.message : "Authentication failed."); }
+    finally { setAuthBusy(false); }
+  }
+
   const recentChats = [...chats].sort((a, b) => b.updatedAt - a.updatedAt);
 
+  if (!authReady) return <main className="auth-screen"><div className="auth-card"><span className="brand-mark">M</span><h1>Opening your workspace</h1><p>Checking your secure session…</p></div></main>;
+  if (!user) return (
+    <main className="auth-screen">
+      <form className="auth-card" onSubmit={submitAuth}>
+        <span className="brand-mark">M</span>
+        <p className="auth-eyebrow">MULTIFUNCTIONAL AUTONOMOUS REASONING SYSTEM</p>
+        <h1>{authMode === "signin" ? "Welcome back." : "Create your account."}</h1>
+        <p className="auth-copy">Sign in to keep your conversations private and synced across devices.</p>
+        <label htmlFor="mars-auth-email">Email</label>
+        <input id="mars-auth-email" type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} required />
+        <label htmlFor="mars-auth-password">Password</label>
+        <input id="mars-auth-password" type="password" autoComplete={authMode === "signin" ? "current-password" : "new-password"} minLength={8} value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} required />
+        {authError && <p className="auth-error" role="alert">{authError}</p>}
+        <button className="auth-submit" type="submit" disabled={authBusy}>{authBusy ? "Please wait…" : authMode === "signin" ? "Sign in" : "Create account"}</button>
+        <button className="auth-switch" type="button" onClick={() => { setAuthMode(authMode === "signin" ? "signup" : "signin"); setAuthError(""); }}>{authMode === "signin" ? "New to M.A.R.S.? Create an account" : "Already have an account? Sign in"}</button>
+        <p className="auth-footnote">Your chats are stored in your own account, protected by database row-level security.</p>
+      </form>
+    </main>
+  );
   return (
     <main className="mars-app">
       {historyOpen && <button className="sidebar-scrim" aria-label="Close history" onClick={() => setHistoryOpen(false)} />}
@@ -273,6 +354,7 @@ export default function HomePage() {
         </div>
         <div className="sidebar-bottom">
           <div className="region-note"><span className="region-dot" /> Nigeria-first, globally aware</div>
+          <div className="account-note">{user.email}</div>
           <div className="connection"><span className={`connection-dot ${apiStatus}`} />{apiStatus === "checking" ? "Connecting…" : apiStatus === "connected" ? "Connected" : "Offline"}</div>
         </div>
       </aside>
@@ -284,6 +366,8 @@ export default function HomePage() {
             <span className="brand-mark">M</span> M.A.R.S.
           </div>
           <div className="topbar-actions">
+            <span className="account-email">{user.email}</span>
+            <button className="signout-button" onClick={() => void getSupabaseClient().auth.signOut()}>Sign out</button>
             <button className="top-new-chat" onClick={newChat}>＋ <span>New chat</span></button>
             <div className="mode-picker" aria-label="Choose mode">
               <button className={mode === "standard" ? "mode-option selected" : "mode-option"} onClick={() => setMode("standard")}>Standard</button>
