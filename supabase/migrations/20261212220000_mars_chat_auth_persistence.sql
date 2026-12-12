@@ -15,6 +15,7 @@ create table if not exists public.chat_messages (
 );
 create index if not exists chat_conversations_owner_updated_idx on public.chat_conversations (owner_id, updated_at desc);
 create index if not exists chat_messages_conversation_created_idx on public.chat_messages (conversation_id, created_at asc, id asc);
+grant usage on schema public to authenticated;
 alter table public.chat_conversations enable row level security;
 alter table public.chat_messages enable row level security;
 grant select, insert, update, delete on public.chat_conversations to authenticated;
