@@ -158,7 +158,9 @@ export async function POST(request: NextRequest) {
   }
 
   const boundedHistory = boundHistory(history);
-  const apiUrl = process.env.MARS_BACKEND_INTERNAL_URL || process.env.MARS_API_URL;
+  // Route chat to the configured Render API. The Vercel internal service binding is a separate
+  // backend deployment and can have different provider credentials/configuration.
+  const apiUrl = process.env.MARS_API_URL;
   const apiToken = process.env.MARS_API_TOKEN;
   const sessionSecret = process.env.MARS_SESSION_SECRET;
   if (!apiUrl || !apiToken || !sessionSecret || sessionSecret.length < 32) {
