@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 MAX_CONTEXT_MESSAGES = 40
 CHAT_REQUEST_BUDGET_SECONDS = 30.0
+MIN_GEMINI_TIMEOUT_SECONDS = 10.0
 MAX_CONTEXT_CHARS = 28000
 SUMMARY_ITEM_CHARS = 360
 _CORRECTION_SIGNAL = re.compile(
@@ -187,7 +188,7 @@ class Mars:
                     ),
                 ))
                 tool_specs = []
-                model_timeout = 8.0
+                model_timeout = MIN_GEMINI_TIMEOUT_SECONDS
             else:
                 model_timeout = min(15.0, remaining)
 
@@ -226,7 +227,7 @@ class Mars:
                             generate_turn,
                             messages,
                             [],
-                            timeout_seconds=8.0,
+                            timeout_seconds=MIN_GEMINI_TIMEOUT_SECONDS,
                             deadline=None,
                             request_id=request_id,
                             allow_fallback=False,
@@ -241,7 +242,7 @@ class Mars:
                     finally:
                         logger.warning(
                             "Model final attempt completed request_id=%s "
-                            "(timeout_s=8.0, duration_ms=%.1f)",
+                            "(timeout_s=10.0, duration_ms=%.1f)",
                             request_id,
                             (time.perf_counter() - final_started) * 1000,
                         )
