@@ -31,8 +31,8 @@ def _redact_search_error(message: str, query: str) -> str:
     """Keep provider diagnostics useful without logging the user's search terms."""
     redacted = message.replace(query, "[REDACTED]")
     return re.sub(
-        r"(https?://[^\\s?#]+)\\?[^\\s)#]*",
-        r"\\1?[REDACTED]",
+        r"(https?://[^\s?#]+)\?[^\s)#]*",
+        r"\1?[REDACTED]",
         redacted,
     )
 
