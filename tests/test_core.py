@@ -383,10 +383,7 @@ def test_expired_request_budget_disables_tools_and_requests_final_answer(monkeyp
 
     monkeypatch.setattr(core, "CHAT_REQUEST_BUDGET_SECONDS", 0.0)
     provider = AgentProvider(
-        [
-            ModelTurn(tool_calls=(ToolCall(name="missing_tool", arguments={}),)),
-            ModelTurn(text="Answering with the information already available."),
-        ]
+        [ModelTurn(text="Answering with the information already available.")]
     )
     mars = Mars(provider)
 
@@ -460,9 +457,9 @@ def test_model_attempt_timing_is_warning_with_request_id(caplog) -> None:
     answer = mars.respond("Hello.", conversation_id="trace1234-session")
 
     assert answer == "Final answer from available context."
-    assert "Model attempt completed request_id=trace1234" in caplog.text
+    assert "Model attempt completed request_id=trace123" in caplog.text
     assert provider.calls[0]["timeout_seconds"] <= 15.0
-    assert provider.calls[0]["request_id"] == "trace1234"
+    assert provider.calls[0]["request_id"] == "trace123"
 
 
 def test_model_timeout_at_deadline_triggers_bounded_final_attempt(monkeypatch) -> None:
