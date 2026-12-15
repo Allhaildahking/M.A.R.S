@@ -149,11 +149,16 @@ class GeminiProvider:
         contents = self._contents(messages)
         primary_started = time.perf_counter()
         try:
-            return self.client.models.generate_content(
+            response = self.client.models.generate_content(
                 model=self.model,
                 contents=contents,
                 config=config,
             )
+            logger.info(
+                "Gemini primary attempt duration_ms=%.1f",
+                (time.perf_counter() - primary_started) * 1000,
+            )
+            return response
         except Exception as exc:
             logger.info(
                 "Gemini primary attempt duration_ms=%.1f",
