@@ -10,8 +10,8 @@ from __future__ import annotations
 import http.client
 import ipaddress
 import logging
-import socket
 import concurrent.futures
+import socket
 import urllib.error
 import urllib.parse
 import urllib.request
