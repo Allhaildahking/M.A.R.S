@@ -7,6 +7,7 @@ Provenance marker: MARS-DG-2026
 
 import logging
 import re
+import threading
 import time
 from typing import Any
 
@@ -41,6 +42,11 @@ class EchoProvider:
         self,
         messages: list[Message],
         tool_specs: list[dict[str, object]],
+        *,
+        timeout_seconds: float = 15.0,
+        deadline: float | None = None,
+        request_id: str = "no-conv",
+        allow_fallback: bool = True,
     ) -> ModelTurn:
         return ModelTurn(text=self.generate(messages))
 
@@ -65,6 +71,7 @@ class GeminiProvider:
             api_key=api_key or settings.gemini_api_key,
             http_options=types.HttpOptions(timeout=15_000),
         )
+        self._request_lock = threading.Lock()
 
     @staticmethod
     def _system_instruction(messages: list[Message]) -> str | None:
@@ -143,29 +150,53 @@ class GeminiProvider:
         )
         return bool(LIVE_RESEARCH_PATTERN.search(latest_user_message))
 
+    def _set_request_timeout(self, timeout_seconds: float) -> None:
+        """Apply a per-attempt timeout to the shared Google GenAI HTTP client."""
+        api_client = getattr(self.client, "_api_client", None)
+        http_options = getattr(api_client, "_http_options", None)
+        if http_options is not None:
+            http_options.timeout = max(1, int(timeout_seconds * 1000))
+
     def _generate_content(
         self,
         *,
         config: types.GenerateContentConfig,
         messages: list[Message],
+        timeout_seconds: float = 15.0,
+        deadline: float | None = None,
+        request_id: str = "no-conv",
+        allow_fallback: bool = True,
     ) -> Any:
         contents = self._contents(messages)
+        remaining = (
+            max(0.001, deadline - time.perf_counter())
+            if deadline is not None
+            else timeout_seconds
+        )
+        primary_timeout = min(15.0, timeout_seconds, remaining)
         primary_started = time.perf_counter()
         try:
-            response = self.client.models.generate_content(
-                model=self.model,
-                contents=contents,
-                config=config,
-            )
-            logger.info(
-                "Gemini primary attempt duration_ms=%.1f",
+            with self._request_lock:
+                self._set_request_timeout(primary_timeout)
+                response = self.client.models.generate_content(
+                    model=self.model,
+                    contents=contents,
+                    config=config,
+                )
+            logger.warning(
+                "Gemini primary attempt request_id=%s duration_ms=%.1f timeout_s=%.2f",
+                request_id,
                 (time.perf_counter() - primary_started) * 1000,
+                primary_timeout,
             )
             return response
         except Exception as exc:
-            logger.info(
-                "Gemini primary attempt duration_ms=%.1f",
-                (time.perf_counter() - primary_started) * 1000,
+            primary_duration = time.perf_counter() - primary_started
+            logger.warning(
+                "Gemini primary attempt request_id=%s duration_ms=%.1f timeout_s=%.2f",
+                request_id,
+                primary_duration * 1000,
+                primary_timeout,
             )
             status_code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
             timeout_types = (httpx.TimeoutException, TimeoutError)
@@ -177,38 +208,69 @@ class GeminiProvider:
                 and "timeout" in exc.__class__.__name__.lower()
             )
             if (
-                (status_code not in TRANSIENT_PROVIDER_STATUS_CODES and not is_timeout)
+                not allow_fallback
+                or (status_code not in TRANSIENT_PROVIDER_STATUS_CODES and not is_timeout)
                 or not self.fallback_model
                 or self.fallback_model == self.model
             ):
                 raise
 
+            fallback_remaining = (
+                deadline - time.perf_counter()
+                if deadline is not None
+                else timeout_seconds - (time.perf_counter() - primary_started)
+            )
+            if fallback_remaining < 3.0:
+                logger.warning(
+                    "Gemini fallback skipped request_id=%s remaining_budget_s=%.2f",
+                    request_id,
+                    max(0.0, fallback_remaining),
+                )
+                raise
+
+            fallback_timeout = min(15.0, fallback_remaining)
             failure_kind = "timeout" if is_timeout else f"HTTP {status_code}"
             logger.warning(
-                "Gemini primary model %s returned %s; retrying once with fallback model %s.",
+                "Gemini primary model %s returned %s; retrying once with fallback model %s "
+                "request_id=%s.",
                 self.model,
                 failure_kind,
                 self.fallback_model,
+                request_id,
             )
             fallback_started = time.perf_counter()
             try:
-                return self.client.models.generate_content(
-                    model=self.fallback_model,
-                    contents=contents,
-                    config=config,
-                )
+                with self._request_lock:
+                    self._set_request_timeout(fallback_timeout)
+                    return self.client.models.generate_content(
+                        model=self.fallback_model,
+                        contents=contents,
+                        config=config,
+                    )
             finally:
-                logger.info(
-                    "Gemini fallback attempt duration_ms=%.1f",
+                logger.warning(
+                    "Gemini fallback attempt request_id=%s duration_ms=%.1f timeout_s=%.2f",
+                    request_id,
                     (time.perf_counter() - fallback_started) * 1000,
+                    fallback_timeout,
                 )
 
-    def generate(self, messages: list[Message]) -> str:
+    def generate(
+        self,
+        messages: list[Message],
+        *,
+        timeout_seconds: float = 15.0,
+        request_id: str = "no-conv",
+        allow_fallback: bool = True,
+    ) -> str:
         response = self._generate_content(
             messages=messages,
             config=types.GenerateContentConfig(
                 system_instruction=self._system_instruction(messages),
             ),
+            timeout_seconds=timeout_seconds,
+            request_id=request_id,
+            allow_fallback=allow_fallback,
         )
         if not response.text:
             raise RuntimeError("Gemini returned an empty response.")
@@ -259,7 +321,14 @@ class GeminiProvider:
             tools=declarations or None,
             tool_config=tool_config,
         )
-        response = self._generate_content(messages=messages, config=config)
+        response = self._generate_content(
+            messages=messages,
+            config=config,
+            timeout_seconds=timeout_seconds,
+            deadline=deadline,
+            request_id=request_id,
+            allow_fallback=allow_fallback,
+        )
         candidate = (response.candidates or [None])[0]
         provider_content = candidate.content if candidate is not None else None
         function_calls = response.function_calls or []
