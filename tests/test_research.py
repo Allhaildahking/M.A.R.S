@@ -471,7 +471,7 @@ def test_search_circuit_breaker_probe_failure_reopens_via_execute(monkeypatch) -
     monkeypatch.setattr(research.time, "monotonic", lambda: clock[0])
     breaker = research._SearchCircuitBreaker()
     monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", breaker)
-    outcomes = iter([False, False, True])
+    outcomes = iter([True, True, True, False, False])
     calls: list[str] = []
 
     def searcher(query: str, limit: int) -> list[dict[str, str]]:
