@@ -60,6 +60,10 @@ class Message:
     tool_response: dict[str, object] | None = None
 
 
+class ModelProviderError(RuntimeError):
+    """Raised when a model provider cannot complete a generation request."""
+
+
 class ModelProvider(Protocol):
     def generate(self, messages: list[Message]) -> str:
         """Generate a response from a conversation."""
@@ -198,6 +202,8 @@ class Mars:
                     request_id=request_id,
                     allow_fallback=not final_attempt,
                 )
+            except ModelProviderError:
+                raise
             except Exception:
                 if final_attempt:
                     response_text = "I couldn't get live results in time."
