@@ -372,3 +372,27 @@ def test_failed_tool_is_not_executed_twice_in_one_request() -> None:
         for item in provider.seen_messages[1]
         if item.role == "system"
     )
+
+
+
+def test_expired_request_budget_disables_tools_and_requests_final_answer(monkeypatch) -> None:
+    import mars.core as core
+
+    monkeypatch.setattr(core, "CHAT_REQUEST_BUDGET_SECONDS", 0.0)
+    provider = AgentProvider(
+        [
+            ModelTurn(tool_calls=(ToolCall(name="missing_tool", arguments={}),)),
+            ModelTurn(text="Answering with the information already available."),
+        ]
+    )
+    mars = Mars(provider)
+
+    answer = mars.respond(
+        "Find the latest update.",
+        allowed_permissions={ToolPermission.READ},
+    )
+
+    assert "information already available" in answer
+    assert provider.seen_messages[0][-1].role == "system"
+    assert "budget has expired" in provider.seen_messages[0][-1].content
+    assert provider.seen_messages[0] is not None
