@@ -123,8 +123,14 @@ class Mars:
     ) -> list[Message]:
         compacted_history = self._compact_history(history or [])
         messages = [
-            Message(role="system", content=MARS_SYSTEM_INSTRUCTIONS),
-            _current_datetime_instruction(),
+            Message(
+                role="system",
+                content=(
+                    MARS_SYSTEM_INSTRUCTIONS
+                    + "\\n\\n"
+                    + _current_datetime_instruction().content
+                ),
+            )
         ]
         messages.extend(compacted_history)
         if extra_system_instructions:
