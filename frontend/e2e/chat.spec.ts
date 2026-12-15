@@ -145,3 +145,21 @@ test("explains missing phone configuration without showing a fake call link", as
   await expect(page.getByText("Verified Twilio phone number")).toBeVisible();
   await expect(page.getByRole("link", { name: "Call M.A.R.S." })).toHaveCount(0);
 });
+
+
+
+test("shows the backend busy message when Gemini is unavailable", async ({ page }) => {
+  await page.route("**/api/chat", (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: "M.A.R.S. is busy right now. Please try again." },
+    }),
+  );
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Message M.A.R.S." }).fill("Hi");
+  await page.getByRole("button", { name: "Send message" }).click();
+
+  await expect(
+    page.getByText("M.A.R.S. is busy right now. Please try again.", { exact: true }),
+  ).toBeVisible();
+});
