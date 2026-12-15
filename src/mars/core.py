@@ -128,6 +128,7 @@ class Mars:
         history: list[Message] | None = None,
         *,
         conversation_id: str | None = None,
+        request_id: str | None = None,
         allowed_permissions: set[ToolPermission] | None = None,
         extra_system_instructions: str | None = None,
     ) -> str:
@@ -167,7 +168,7 @@ class Mars:
         ]
         request_started = time.perf_counter()
         deadline = request_started + CHAT_REQUEST_BUDGET_SECONDS
-        request_id = conversation_id[:8] if conversation_id else "no-conv"
+        request_id = request_id or (conversation_id[:8] if conversation_id else "no-conv")
         failed_tools: set[str] = set()
         for attempt in range(self.max_tool_rounds):
             remaining = deadline - time.perf_counter()
