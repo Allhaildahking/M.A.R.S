@@ -190,7 +190,7 @@ def create_app(
                 extra_system_instructions=mode_instruction,
             )
             generation_ms = (time.perf_counter() - generation_started) * 1000
-            logger.info(
+            logger.warning(
                 "MARS chat timing engine_ready_ms=%.1f generation_ms=%.1f total_ms=%.1f provider=gemini",
                 engine_ready_ms,
                 generation_ms,
