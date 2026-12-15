@@ -71,8 +71,13 @@ def test_search_errors_redact_raw_and_encoded_queries_from_tracebacks(caplog) ->
     assert all(variant not in (result.error or "") for variant in encoded_forms)
 
 
-def test_search_error_redacts_query_from_chained_exception_context(caplog) -> None:
+def test_search_error_redacts_query_from_chained_exception_context(
+    caplog, monkeypatch
+) -> None:
     private_query = "private query with spaces"
+    monkeypatch.setattr(
+        research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker()
+    )
 
     def fail(query: str, limit: int) -> list[dict[str, str]]:
         wrapped = RuntimeError("provider wrapper failed")
@@ -83,8 +88,8 @@ def test_search_error_redacts_query_from_chained_exception_context(caplog) -> No
 
     assert not result.success
     assert "RuntimeError" in caplog.text
-    assert "ValueError" in caplog.text
     assert "provider wrapper failed" in caplog.text
+    assert "provider context included" not in caplog.text
     assert private_query not in caplog.text
 
 def test_fetch_tool_returns_page_content() -> None:
