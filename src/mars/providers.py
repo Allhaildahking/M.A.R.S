@@ -21,6 +21,11 @@ from .tools import ModelTurn, ToolCall
 
 logger = logging.getLogger(__name__)
 TRANSIENT_PROVIDER_STATUS_CODES = {429, 500, 502, 503, 504}
+
+
+class GeminiProviderError(RuntimeError):
+    """Raised when Gemini and its configured fallback both fail."""
+
 GENAI_TIMEOUT_ERROR = getattr(genai_errors, "TimeoutError", ())
 LIVE_RESEARCH_PATTERN = re.compile(
     r"\b(latest|recent|current|today|breaking|live|up.to.date|news|press releases?|"
@@ -164,13 +169,14 @@ class GeminiProvider:
             if deadline is not None
             else timeout_seconds
         )
-        primary_timeout = min(15.0, timeout_seconds, remaining)
+        primary_timeout = min(8.0, timeout_seconds, remaining)
         primary_started = time.perf_counter()
         try:
             primary_config = config.model_copy(
                 update={
                     "http_options": types.HttpOptions(
-                        timeout=max(1, int(primary_timeout * 1000))
+                        timeout=max(1, int(primary_timeout * 1000)),
+                        retry_options=types.HttpRetryOptions(attempts=1),
                     )
                 }
             )
@@ -209,7 +215,9 @@ class GeminiProvider:
                 or not self.fallback_model
                 or self.fallback_model == self.model
             ):
-                raise
+                raise GeminiProviderError(
+                    "Gemini primary model failed and no fallback attempt was available."
+                ) from exc
 
             fallback_remaining = (
                 deadline - time.perf_counter()
@@ -222,9 +230,11 @@ class GeminiProvider:
                     request_id,
                     max(0.0, fallback_remaining),
                 )
-                raise
+                raise GeminiProviderError(
+                    "Gemini fallback skipped because the request budget is nearly exhausted."
+                ) from exc
 
-            fallback_timeout = min(15.0, fallback_remaining)
+            fallback_timeout = min(12.0, fallback_remaining)
             failure_kind = "timeout" if is_timeout else f"HTTP {status_code}"
             logger.warning(
                 "Gemini primary model %s returned %s; retrying once with fallback model %s "
@@ -239,7 +249,8 @@ class GeminiProvider:
                 fallback_config = config.model_copy(
                     update={
                         "http_options": types.HttpOptions(
-                            timeout=max(1, int(fallback_timeout * 1000))
+                            timeout=max(1, int(fallback_timeout * 1000)),
+                            retry_options=types.HttpRetryOptions(attempts=1),
                         )
                     }
                 )
@@ -248,6 +259,10 @@ class GeminiProvider:
                     contents=contents,
                     config=fallback_config,
                 )
+            except Exception as fallback_exc:
+                raise GeminiProviderError(
+                    "Gemini primary and fallback model attempts both failed."
+                ) from fallback_exc
             finally:
                 logger.warning(
                     "Gemini fallback attempt request_id=%s duration_ms=%.1f timeout_s=%.2f",
