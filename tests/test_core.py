@@ -345,3 +345,30 @@ def test_long_history_keeps_older_numbered_options_for_references() -> None:
     summary = compacted[0].content
     assert "Earlier options/decision" in summary
     assert "2. Dark minimal workspace." in summary
+
+
+
+def test_failed_tool_is_not_executed_twice_in_one_request() -> None:
+    provider = AgentProvider(
+        [
+            ModelTurn(tool_calls=(ToolCall(name="missing_tool", arguments={}),)),
+            ModelTurn(tool_calls=(ToolCall(name="missing_tool", arguments={}),)),
+            ModelTurn(text="I cannot verify this without the failed tool."),
+        ]
+    )
+    mars = Mars(provider)
+
+    answer = mars.respond(
+        "Research this topic.",
+        allowed_permissions={ToolPermission.READ},
+    )
+
+    assert "cannot verify" in answer
+    second_tool_result = provider.seen_messages[2][-1]
+    assert second_tool_result.role == "tool"
+    assert "already failed earlier" in second_tool_result.content
+    assert any(
+        "Do not call it again during this request" in item.content
+        for item in provider.seen_messages[1]
+        if item.role == "system"
+    )
