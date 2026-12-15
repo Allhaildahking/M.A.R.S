@@ -11,6 +11,7 @@ import http.client
 import ipaddress
 import logging
 import socket
+import concurrent.futures
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -311,7 +312,7 @@ class WebSearchTool:
         from ddgs import DDGS
 
         return list(
-            DDGS(timeout=10).text(
+            DDGS(timeout=5).text(
                 query,
                 region="wt-wt",
                 safesearch="moderate",
@@ -327,7 +328,15 @@ class WebSearchTool:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 8:
             return ToolResult(success=False, error="max_results must be an integer from 1 to 8.")
         try:
-            raw_results = self._searcher(query.strip(), limit)
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(self._searcher, query.strip(), limit)
+                try:
+                    raw_results = future.result(timeout=8.0)
+                except concurrent.futures.TimeoutError as error:
+                    future.cancel()
+                    raise TimeoutError(
+                        "Web search exceeded its 8-second deadline."
+                    ) from error
             results = []
             seen_urls: set[str] = set()
             for item in raw_results:
