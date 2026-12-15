@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 
+import httpx
 from google.genai import types
 
 from mars.core import Message
@@ -247,3 +248,23 @@ def test_gemini_client_uses_fifteen_second_http_timeout(monkeypatch) -> None:
 
     assert captured["api_key"] == "test-key"
     assert captured["http_options"].timeout == 15_000
+
+
+
+def test_gemini_provider_falls_back_after_primary_timeout() -> None:
+    client = SequenceClient(
+        [httpx.ReadTimeout("primary model request timed out"), "Fallback answer"]
+    )
+    provider = GeminiProvider(
+        model="primary-model",
+        fallback_model="fallback-model",
+        client=client,  # type: ignore[arg-type]
+    )
+
+    answer = provider.generate([Message(role="user", content="Hello.")])
+
+    assert answer == "Fallback answer"
+    assert [call["model"] for call in client.models.calls] == [
+        "primary-model",
+        "fallback-model",
+    ]
