@@ -26,6 +26,7 @@ TRANSIENT_PROVIDER_STATUS_CODES = {429, 500, 502, 503, 504}
 class GeminiProviderError(RuntimeError):
     """Raised when Gemini and its configured fallback both fail."""
 
+
 GENAI_TIMEOUT_ERROR = getattr(genai_errors, "TimeoutError", ())
 LIVE_RESEARCH_PATTERN = re.compile(
     r"\b(latest|recent|current|today|breaking|live|up.to.date|news|press releases?|"
