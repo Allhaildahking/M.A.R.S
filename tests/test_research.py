@@ -50,7 +50,9 @@ def test_search_errors_log_provider_exception_type_and_message(caplog) -> None:
     private_query = "private-query-do-not-log"
 
     def fail(query: str, limit: int) -> list[dict[str, str]]:
-        raise TimeoutError(f"provider timed out for {query}")
+        raise TimeoutError(
+            f"provider timed out for https://search.example.test/?q={query}"
+        )
 
     result = WebSearchTool(searcher=fail).execute({"query": private_query})
 
@@ -58,7 +60,7 @@ def test_search_errors_log_provider_exception_type_and_message(caplog) -> None:
     assert "Web search failed" in (result.error or "")
     assert "TimeoutError" in caplog.text
     assert private_query not in caplog.text
-    assert "provider timed out for private-query-do-not-log" in caplog.text
+    assert "provider timed out for https://search.example.test/?[REDACTED]" in caplog.text
     assert private_query not in (result.error or "")
 
 
