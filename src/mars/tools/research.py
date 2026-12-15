@@ -12,6 +12,8 @@ import http.client
 import ipaddress
 import logging
 import socket
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,6 +24,50 @@ from typing import Any
 from .models import ToolPermission, ToolResult, ToolSpec
 
 logger = logging.getLogger(__name__)
+
+
+class _SearchCircuitBreaker:
+    """Process-wide breaker with a single half-open probe after cooldown."""
+
+    def __init__(self, *, threshold: int = 2, cooldown: float = 300.0) -> None:
+        self._threshold = threshold
+        self._cooldown = cooldown
+        self._lock = threading.Lock()
+        self._failures = 0
+        self._open_until = 0.0
+        self._probe_in_progress = False
+
+    def allow_search(self) -> tuple[bool, bool]:
+        """Return (allowed, is_probe); only one caller can probe an open breaker."""
+        with self._lock:
+            if self._open_until == 0.0:
+                return True, False
+            if time.monotonic() < self._open_until or self._probe_in_progress:
+                return False, False
+            self._probe_in_progress = True
+            return True, True
+
+    def record_success(self) -> None:
+        with self._lock:
+            self._failures = 0
+            self._open_until = 0.0
+            self._probe_in_progress = False
+
+    def record_failure(self, *, is_probe: bool = False) -> None:
+        with self._lock:
+            if is_probe:
+                # A failed half-open probe immediately starts a fresh cooldown.
+                self._failures = self._threshold
+                self._open_until = time.monotonic() + self._cooldown
+                self._probe_in_progress = False
+                return
+            self._failures += 1
+            if self._failures >= self._threshold:
+                self._open_until = time.monotonic() + self._cooldown
+                self._probe_in_progress = False
+
+
+_SEARCH_CIRCUIT_BREAKER = _SearchCircuitBreaker()
 
 
 class _ReadableHTML(HTMLParser):
@@ -327,9 +373,33 @@ class WebSearchTool:
             return ToolResult(success=False, error="query must contain 2 to 500 characters.")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 8:
             return ToolResult(success=False, error="max_results must be an integer from 1 to 8.")
+        allowed, is_probe = _SEARCH_CIRCUIT_BREAKER.allow_search()
+        if not allowed:
+            logger.warning("Web search skipped because circuit breaker is open")
+            return ToolResult(
+                success=False,
+                error=(
+                    "Live web search is temporarily unavailable because the search "
+                    "service is cooling down. Answer without live search and tell the "
+                    "user that current information could not be verified."
+                ),
+            )
+
+        def run_search() -> list[dict[str, Any]]:
+            try:
+                return self._searcher(query.strip(), limit)
+            except Exception as provider_error:
+                logger.warning(
+                    "DDGS search raised exception (exception_type=%s, message=%s)",
+                    type(provider_error).__name__,
+                    str(provider_error),
+                    exc_info=True,
+                )
+                raise
+
         try:
             executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-            future = executor.submit(self._searcher, query.strip(), limit)
+            future = executor.submit(run_search)
             try:
                 raw_results = future.result(timeout=8.0)
             except concurrent.futures.TimeoutError as error:
@@ -363,6 +433,7 @@ class WebSearchTool:
                 )
                 if len(results) >= limit:
                     break
+            _SEARCH_CIRCUIT_BREAKER.record_success()
             return ToolResult(
                 success=True,
                 output={
@@ -372,15 +443,16 @@ class WebSearchTool:
                 },
             )
         except Exception as error:
-            # Log only stable exception metadata. Exception messages and tracebacks can
-            # contain user queries, URLs, or provider response content.
+            _SEARCH_CIRCUIT_BREAKER.record_failure(is_probe=is_probe)
             errno = getattr(error, "errno", None)
             status_code = getattr(error, "status_code", None)
             logger.warning(
-                "Web search provider failed (exception_type=%s, errno=%s, status_code=%s)",
+                "Web search failed (exception_type=%s, message=%s, errno=%s, status_code=%s)",
                 type(error).__name__,
+                str(error),
                 errno if isinstance(errno, int) else None,
                 status_code if isinstance(status_code, int) else None,
+                exc_info=True,
             )
             return ToolResult(
                 success=False,
