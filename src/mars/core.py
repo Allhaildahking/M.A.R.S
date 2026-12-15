@@ -198,8 +198,41 @@ class Mars:
                     allow_fallback=not final_attempt,
                 )
             except Exception:
-                if final_attempt:
-                    response_text = "I couldn't get live results in time."
+                if final_attempt or time.perf_counter() >= deadline:
+                    if not final_attempt:
+                        messages.append(Message(
+                            role="system",
+                            content=(
+                                "The request budget has expired. Do not call tools. "
+                                "Give the best concise answer using only information "
+                                "already available and state what could not be verified."
+                            ),
+                        ))
+                    final_started = time.perf_counter()
+                    try:
+                        final_turn = self._generate_turn_with_limits(
+                            generate_turn,
+                            messages,
+                            [],
+                            timeout_seconds=8.0,
+                            deadline=None,
+                            request_id=request_id,
+                            allow_fallback=False,
+                        )
+                        response_text = (
+                            final_turn.text
+                            if final_turn.text and not final_turn.tool_calls
+                            else "I couldn't get live results in time."
+                        )
+                    except Exception:
+                        response_text = "I couldn't get live results in time."
+                    finally:
+                        logger.warning(
+                            "Model final attempt completed request_id=%s "
+                            "(timeout_s=8.0, duration_ms=%.1f)",
+                            request_id,
+                            (time.perf_counter() - final_started) * 1000,
+                        )
                     if conversation is not None:
                         conversation.add(Message(role="user", content=message))
                         conversation.add(Message(role="assistant", content=response_text))
