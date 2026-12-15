@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from types import SimpleNamespace
 
 import httpx
@@ -21,9 +23,6 @@ class FakeModels:
 class FakeClient:
     def __init__(self, response: object) -> None:
         self.models = FakeModels(response)
-        self._api_client = SimpleNamespace(
-            _http_options=SimpleNamespace(timeout=15_000)
-        )
 
 
 def test_gemini_provider_sends_system_messages_as_system_instruction() -> None:
@@ -172,9 +171,6 @@ class SequenceModels:
 class SequenceClient:
     def __init__(self, outcomes: list[object]) -> None:
         self.models = SequenceModels(outcomes)
-        self._api_client = SimpleNamespace(
-            _http_options=SimpleNamespace(timeout=15_000)
-        )
 
 
 def test_gemini_provider_falls_back_after_temporary_service_unavailable() -> None:
@@ -288,7 +284,7 @@ def test_gemini_provider_applies_per_attempt_timeout_and_request_id(caplog) -> N
     )
 
     assert answer == "Bounded answer"
-    assert client._api_client._http_options.timeout == 4500
+    assert client.models.calls[0]["config"].http_options.timeout == 4500
     assert "Gemini primary attempt request_id=trace123" in caplog.text
 
 
@@ -317,7 +313,7 @@ def test_gemini_skips_fallback_when_less_than_three_seconds_remain() -> None:
         raise AssertionError("Fallback must be skipped with less than 3 seconds left.")
 
     assert [call["model"] for call in client.models.calls] == ["primary-model"]
-    assert client._api_client._http_options.timeout <= 2000
+    assert client.models.calls[0]["config"].http_options.timeout <= 2000
 
 
 def test_gemini_fallback_timeout_is_bounded_by_remaining_budget(caplog) -> None:
@@ -344,5 +340,48 @@ def test_gemini_fallback_timeout_is_bounded_by_remaining_budget(caplog) -> None:
         "primary-model",
         "fallback-model",
     ]
-    assert client._api_client._http_options.timeout <= 4000
+    assert client.models.calls[0]["config"].http_options.timeout <= 4000
+    assert client.models.calls[1]["config"].http_options.timeout <= 4000
 
+
+
+def test_gemini_calls_on_same_provider_run_concurrently() -> None:
+    barrier = Barrier(2)
+
+    class ConcurrentModels:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+
+        def generate_content(self, **kwargs: object) -> object:
+            self.calls.append(kwargs)
+            barrier.wait(timeout=3)
+            return SimpleNamespace(text="Concurrent answer", candidates=[])
+
+    client = SimpleNamespace(models=ConcurrentModels())
+    provider = GeminiProvider(
+        model="primary-model",
+        client=client,  # type: ignore[arg-type]
+    )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(
+            provider.generate,
+            [Message(role="user", content="First request.")],
+            timeout_seconds=2.0,
+            allow_fallback=False,
+        )
+        second = executor.submit(
+            provider.generate,
+            [Message(role="user", content="Second request.")],
+            timeout_seconds=4.0,
+            allow_fallback=False,
+        )
+        assert first.result(timeout=5) == "Concurrent answer"
+        assert second.result(timeout=5) == "Concurrent answer"
+
+    calls = client.models.calls
+    assert len(calls) == 2
+    assert sorted(call["config"].http_options.timeout for call in calls) == [
+        2000,
+        4000,
+    ]
