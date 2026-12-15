@@ -132,7 +132,10 @@ def test_tool_execution_logs_status_without_logging_arguments(caplog) -> None:
     )
 
     assert result.success is True
-    assert "Tool execution finished request_id=conv1234 (tool=echo, status=success, duration_ms=" in caplog.text
+    assert (
+        "Tool execution finished request_id=conv1234 "
+        "(tool=echo, status=success, duration_ms=" in caplog.text
+    )
     assert "private-tool-argument" not in caplog.text
 
 
