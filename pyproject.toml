@@ -14,7 +14,7 @@ authors = [{ name = "Destiny Growrich" }]
 dependencies = [
   "ddgs>=9.0",
   "pydantic>=2.10",
-  "fastapi>=0.115",
+  "fastapi>=0.165.2",
   "uvicorn[standard]>=0.30",
   "twilio>=9.0",
 ]
