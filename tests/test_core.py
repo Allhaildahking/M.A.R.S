@@ -441,7 +441,7 @@ def test_expired_budget_uses_eight_second_final_call_and_plain_fallback(monkeypa
 
     assert answer == "I couldn't get live results in time."
     assert provider.calls == [{
-        "timeout_seconds": 8.0,
+        "timeout_seconds": 10.0,
         "deadline": None,
         "request_id": "abc12345",
         "allow_fallback": False,
@@ -506,7 +506,8 @@ def test_model_timeout_at_deadline_triggers_bounded_final_attempt(monkeypatch) -
 
     assert answer == "Best available answer."
     assert provider.calls[0]["timeout_seconds"] == 15.0
-    assert provider.calls[1]["timeout_seconds"] == 8.0
+    assert provider.calls[1]["timeout_seconds"] == 10.0
+    assert provider.calls[1]["timeout_seconds"] >= core.MIN_GEMINI_TIMEOUT_SECONDS
     assert provider.calls[1]["deadline"] is None
     assert provider.calls[1]["allow_fallback"] is False
     assert provider.calls[1]["tool_specs"] == []
