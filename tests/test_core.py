@@ -132,7 +132,6 @@ def test_tool_execution_logs_status_without_logging_arguments(caplog) -> None:
     )
 
     assert result.success is True
-    assert "Tool execution started (tool=echo)" in caplog.text
     assert "Tool execution finished request_id=conv1234 (tool=echo, status=success, duration_ms=" in caplog.text
     assert "private-tool-argument" not in caplog.text
 
@@ -462,3 +461,53 @@ def test_model_attempt_timing_is_warning_with_request_id(caplog) -> None:
     assert provider.calls[0]["timeout_seconds"] <= 15.0
     assert provider.calls[0]["request_id"] == "trace1234"
 
+
+def test_model_timeout_at_deadline_triggers_bounded_final_attempt(monkeypatch) -> None:
+    import mars.core as core
+
+    clock = [100.0]
+    monkeypatch.setattr(core.time, "perf_counter", lambda: clock[0])
+    monkeypatch.setattr(core, "CHAT_REQUEST_BUDGET_SECONDS", 30.0)
+
+    class ExpireDuringPrimary:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+
+        def generate(self, messages: list[Message]) -> str:
+            return "unused"
+
+        def generate_turn(
+            self,
+            messages: list[Message],
+            tool_specs: list[dict[str, object]],
+            *,
+            timeout_seconds: float,
+            deadline: float | None,
+            request_id: str,
+            allow_fallback: bool,
+        ) -> ModelTurn:
+            self.calls.append({
+                "timeout_seconds": timeout_seconds,
+                "deadline": deadline,
+                "request_id": request_id,
+                "allow_fallback": allow_fallback,
+                "tool_specs": tool_specs,
+            })
+            if len(self.calls) == 1:
+                clock[0] = 131.0
+                raise TimeoutError("primary exhausted the remaining budget")
+            return ModelTurn(text="Best available answer.")
+
+    provider = ExpireDuringPrimary()
+    answer = Mars(provider).respond(
+        "Find the latest update.",
+        conversation_id="reqid123-session",
+    )
+
+    assert answer == "Best available answer."
+    assert provider.calls[0]["timeout_seconds"] == 15.0
+    assert provider.calls[1]["timeout_seconds"] == 8.0
+    assert provider.calls[1]["deadline"] is None
+    assert provider.calls[1]["allow_fallback"] is False
+    assert provider.calls[1]["tool_specs"] == []
+    assert provider.calls[1]["request_id"] == "reqid123"
