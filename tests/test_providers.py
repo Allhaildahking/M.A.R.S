@@ -365,8 +365,8 @@ def test_gemini_skips_fallback_when_less_than_three_seconds_remain() -> None:
             deadline=__import__("time").perf_counter() + 2.0,
             request_id="trace123",
         )
-    except httpx.ReadTimeout:
-        pass
+    except GeminiProviderError as exc:
+        assert isinstance(exc.__cause__, httpx.ReadTimeout)
     else:
         raise AssertionError("Fallback must be skipped with less than 3 seconds left.")
 
