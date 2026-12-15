@@ -320,7 +320,7 @@ def test_gemini_skips_fallback_when_less_than_three_seconds_remain() -> None:
     assert client._api_client._http_options.timeout <= 2000
 
 
-def test_gemini_fallback_timeout_is_bounded_by_remaining_budget() -> None:
+def test_gemini_fallback_timeout_is_bounded_by_remaining_budget(caplog) -> None:
     client = SequenceClient([
         httpx.ReadTimeout("primary model request timed out"),
         "Fallback answer",
@@ -330,6 +330,7 @@ def test_gemini_fallback_timeout_is_bounded_by_remaining_budget() -> None:
         fallback_model="fallback-model",
         client=client,  # type: ignore[arg-type]
     )
+    caplog.set_level("WARNING", logger="mars.providers")
 
     answer = provider.generate(
         [Message(role="user", content="Hello.")],
@@ -338,6 +339,7 @@ def test_gemini_fallback_timeout_is_bounded_by_remaining_budget() -> None:
     )
 
     assert answer == "Fallback answer"
+    assert "Gemini fallback attempt request_id=trace1234 duration_ms=" in caplog.text
     assert [call["model"] for call in client.models.calls] == [
         "primary-model",
         "fallback-model",
