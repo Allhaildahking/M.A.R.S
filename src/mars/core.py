@@ -183,7 +183,8 @@ class Mars:
                 turn: ModelTurn = generate_turn(messages, tool_specs)
             finally:
                 logger.info(
-                    "Model attempt completed (attempt=%d, duration_ms=%.1f, remaining_budget_ms=%.1f)",
+                    "Model attempt completed "
+                    "(attempt=%d, duration_ms=%.1f, remaining_budget_ms=%.1f)",
                     attempt + 1,
                     (time.perf_counter() - model_started) * 1000,
                     max(0.0, deadline - time.perf_counter()) * 1000,
