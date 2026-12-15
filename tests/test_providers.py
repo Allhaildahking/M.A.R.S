@@ -6,7 +6,7 @@ import httpx
 from google.genai import types
 
 from mars.core import Message
-from mars.providers import GeminiProvider
+from mars.providers import GeminiProvider, GeminiProviderError
 from mars.tools import ToolCall
 
 
@@ -208,10 +208,10 @@ def test_gemini_provider_does_not_fallback_for_non_transient_errors() -> None:
 
     try:
         provider.generate([Message(role="user", content="Hello.")])
-    except InvalidKeyError:
-        pass
+    except GeminiProviderError as exc:
+        assert isinstance(exc.__cause__, InvalidKeyError)
     else:
-        raise AssertionError("Authentication errors must not trigger model fallback.")
+        raise AssertionError("Gemini provider failures must be surfaced consistently.")
 
     assert [call["model"] for call in client.models.calls] == ["primary-model"]
 
@@ -250,6 +250,7 @@ def test_gemini_client_uses_fifteen_second_http_timeout(monkeypatch) -> None:
 
     assert captured["api_key"] == "test-key"
     assert captured["http_options"].timeout == 15_000
+    assert captured["http_options"].retry_options.attempts == 1
 
 
 
@@ -271,6 +272,62 @@ def test_gemini_provider_falls_back_after_primary_timeout() -> None:
         "fallback-model",
     ]
 
+def test_gemini_primary_timeout_is_eight_seconds_and_sdk_retries_are_disabled() -> None:
+    client = FakeClient(SimpleNamespace(text="Primary answer", candidates=[]))
+    provider = GeminiProvider(model="primary-model", client=client)  # type: ignore[arg-type]
+
+    assert provider.generate([Message(role="user", content="Hello.")]) == "Primary answer"
+
+    options = client.models.calls[0]["config"].http_options
+    assert options.timeout == 8000
+    assert options.retry_options.attempts == 1
+
+
+def test_gemini_fallback_timeout_is_twelve_seconds_and_sdk_retries_are_disabled() -> None:
+    client = SequenceClient([
+        httpx.ReadTimeout("primary timed out"),
+        "Fallback answer",
+    ])
+    provider = GeminiProvider(
+        model="primary-model",
+        fallback_model="fallback-model",
+        client=client,  # type: ignore[arg-type]
+    )
+
+    assert provider.generate([Message(role="user", content="Hello.")]) == "Fallback answer"
+
+    fallback_options = client.models.calls[1]["config"].http_options
+    assert fallback_options.timeout == 12_000
+    assert fallback_options.retry_options.attempts == 1
+
+
+def test_gemini_provider_error_wraps_failure_after_fallback() -> None:
+    class TemporaryProviderError(Exception):
+        code = 503
+
+    client = SequenceClient([
+        TemporaryProviderError("primary unavailable"),
+        httpx.ReadTimeout("fallback timed out"),
+    ])
+    provider = GeminiProvider(
+        model="primary-model",
+        fallback_model="fallback-model",
+        client=client,  # type: ignore[arg-type]
+    )
+
+    try:
+        provider.generate([Message(role="user", content="Hello.")])
+    except GeminiProviderError as exc:
+        assert isinstance(exc.__cause__, httpx.ReadTimeout)
+    else:
+        raise AssertionError("Failure of both Gemini models must raise GeminiProviderError.")
+
+    assert [call["model"] for call in client.models.calls] == [
+        "primary-model",
+        "fallback-model",
+    ]
+
+
 def test_gemini_provider_applies_per_attempt_timeout_and_request_id(caplog) -> None:
     client = FakeClient(SimpleNamespace(text="Bounded answer", candidates=[]))
     provider = GeminiProvider(model="primary-model", client=client)  # type: ignore[arg-type]
@@ -285,6 +342,7 @@ def test_gemini_provider_applies_per_attempt_timeout_and_request_id(caplog) -> N
 
     assert answer == "Bounded answer"
     assert client.models.calls[0]["config"].http_options.timeout == 4500
+    assert client.models.calls[0]["config"].http_options.retry_options.attempts == 1
     assert "Gemini primary attempt request_id=trace123" in caplog.text
 
 
