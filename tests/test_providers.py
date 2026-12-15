@@ -230,3 +230,20 @@ def test_gemini_schema_removes_unsupported_additional_properties() -> None:
 
     assert "additionalProperties" not in schema
     assert "additionalProperties" not in schema["properties"]["nested"]
+
+
+
+def test_gemini_client_uses_fifteen_second_http_timeout(monkeypatch) -> None:
+    import mars.providers as providers
+
+    captured: dict[str, object] = {}
+
+    def fake_client(**kwargs: object) -> object:
+        captured.update(kwargs)
+        return FakeClient(SimpleNamespace(text="ok", candidates=[]))
+
+    monkeypatch.setattr(providers.genai, "Client", fake_client)
+    GeminiProvider(api_key="test-key", model="test-model")
+
+    assert captured["api_key"] == "test-key"
+    assert captured["http_options"].timeout == 15_000
