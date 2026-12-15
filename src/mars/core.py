@@ -28,7 +28,7 @@ MIN_GEMINI_TIMEOUT_SECONDS = 10.0
 LAGOS_TIMEZONE = ZoneInfo("Africa/Lagos")
 
 
-def _current_datetime_instruction() -> Message:
+def _current_datetime_instruction() -> "Message":
     """Build a fresh, authoritative local clock instruction for every model request."""
     current = datetime.now(LAGOS_TIMEZONE)
     return Message(
