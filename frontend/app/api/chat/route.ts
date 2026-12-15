@@ -87,6 +87,7 @@ function withSessionCookie(response: NextResponse, token: string, isNew: boolean
 }
 
 export async function POST(request: NextRequest) {
+  const requestStarted = performance.now();
   const host = request.headers.get("host");
   const origin = request.headers.get("origin");
   if (!host || !origin) {
@@ -158,7 +159,9 @@ export async function POST(request: NextRequest) {
   }
 
   const boundedHistory = boundHistory(history);
-  const apiUrl = process.env.MARS_BACKEND_INTERNAL_URL || process.env.MARS_API_URL;
+  // Route chat to the configured Render API. The Vercel internal service binding is a separate
+  // backend deployment and can have different provider credentials/configuration.
+  const apiUrl = process.env.MARS_API_URL;
   const apiToken = process.env.MARS_API_TOKEN;
   const sessionSecret = process.env.MARS_SESSION_SECRET;
   if (!apiUrl || !apiToken || !sessionSecret || sessionSecret.length < 32) {
@@ -180,6 +183,7 @@ export async function POST(request: NextRequest) {
   // X-Real-IP or leftmost X-Forwarded-For value for abuse-control keys.
   const clientIp = request.headers.get("x-vercel-forwarded-for")?.trim() || "unknown";
   let upstream: Response;
+  const upstreamStarted = performance.now();
   try {
     upstream = await fetch(new URL("/v1/chat", apiUrl), {
       method: "POST",
@@ -207,7 +211,10 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const upstreamMs = performance.now() - upstreamStarted;
   const responseBody = await upstream.json().catch(() => null);
+  const totalMs = performance.now() - requestStarted;
+  console.info("MARS chat timing", JSON.stringify({ upstream_ms: Math.round(upstreamMs), vercel_total_ms: Math.round(totalMs), upstream_status: upstream.status }));
   if (!upstream.ok) {
     const detail =
       typeof responseBody?.detail === "string"
@@ -242,7 +249,7 @@ export async function POST(request: NextRequest) {
       answer,
       conversation_id: responseBody.conversation_id ?? null,
       provider: responseBody.provider ?? "unknown",
-    }),
+    }, { headers: { "Server-Timing": `upstream;dur=${upstreamMs.toFixed(1)}, vercel;dur=${totalMs.toFixed(1)}` } }),
     sessionToken,
     isNewSession,
   );
