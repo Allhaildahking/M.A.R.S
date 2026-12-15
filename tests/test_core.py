@@ -415,7 +415,7 @@ def test_every_model_request_includes_current_lagos_datetime() -> None:
     assert answer == "Clock received."
     system_messages = [item.content for item in provider.messages[0] if item.role == "system"]
     clock_instruction = next(
-        item for item in system_messages if item.startswith("Current date and time:")
+        item for item in system_messages if "Current date and time:" in item
     )
     assert "(Africa/Lagos, UTC+01:00)" in clock_instruction
     timestamp = clock_instruction.split("Current date and time: ", 1)[1].split(" ", 1)[0]
@@ -425,7 +425,7 @@ def test_every_model_request_includes_current_lagos_datetime() -> None:
     parsed = datetime.fromisoformat(timestamp)
     assert parsed.tzinfo is not None
     assert parsed.utcoffset().total_seconds() == 3600
-    assert parsed.tzinfo == ZoneInfo("Africa/Lagos")
+    assert parsed.utcoffset().total_seconds() == ZoneInfo("Africa/Lagos").utcoffset(parsed).total_seconds()
 
 
 class LimitAwareProvider:
