@@ -272,14 +272,15 @@ def test_gemini_provider_falls_back_after_primary_timeout() -> None:
         "fallback-model",
     ]
 
-def test_gemini_primary_timeout_is_eight_seconds_and_sdk_retries_are_disabled() -> None:
+def test_gemini_primary_timeout_is_at_least_ten_seconds_and_sdk_retries_are_disabled() -> None:
     client = FakeClient(SimpleNamespace(text="Primary answer", candidates=[]))
     provider = GeminiProvider(model="primary-model", client=client)  # type: ignore[arg-type]
 
     assert provider.generate([Message(role="user", content="Hello.")]) == "Primary answer"
 
     options = client.models.calls[0]["config"].http_options
-    assert options.timeout == 8000
+    assert options.timeout == 10_000
+    assert options.timeout >= 10_000
     assert options.retry_options.attempts == 1
 
 
@@ -341,12 +342,13 @@ def test_gemini_provider_applies_per_attempt_timeout_and_request_id(caplog) -> N
     )
 
     assert answer == "Bounded answer"
-    assert client.models.calls[0]["config"].http_options.timeout == 4500
+    assert client.models.calls[0]["config"].http_options.timeout == 10_000
+    assert client.models.calls[0]["config"].http_options.timeout >= 10_000
     assert client.models.calls[0]["config"].http_options.retry_options.attempts == 1
     assert "Gemini primary attempt request_id=trace123" in caplog.text
 
 
-def test_gemini_skips_fallback_when_less_than_three_seconds_remain() -> None:
+def test_gemini_skips_fallback_when_less_than_ten_seconds_remain() -> None:
     client = SequenceClient([
         httpx.ReadTimeout("primary model request timed out"),
         "Must not be used",
@@ -368,10 +370,10 @@ def test_gemini_skips_fallback_when_less_than_three_seconds_remain() -> None:
     except GeminiProviderError as exc:
         assert isinstance(exc.__cause__, httpx.ReadTimeout)
     else:
-        raise AssertionError("Fallback must be skipped with less than 3 seconds left.")
+        raise AssertionError("Fallback must be skipped with less than 10 seconds left.")
 
     assert [call["model"] for call in client.models.calls] == ["primary-model"]
-    assert client.models.calls[0]["config"].http_options.timeout <= 2000
+    assert client.models.calls[0]["config"].http_options.timeout >= 10_000
 
 
 def test_gemini_fallback_timeout_is_bounded_by_remaining_budget(caplog) -> None:
@@ -388,7 +390,7 @@ def test_gemini_fallback_timeout_is_bounded_by_remaining_budget(caplog) -> None:
 
     answer = provider.generate(
         [Message(role="user", content="Hello.")],
-        timeout_seconds=4.0,
+        timeout_seconds=30.0,
         request_id="trace123",
     )
 
@@ -398,8 +400,12 @@ def test_gemini_fallback_timeout_is_bounded_by_remaining_budget(caplog) -> None:
         "primary-model",
         "fallback-model",
     ]
-    assert client.models.calls[0]["config"].http_options.timeout <= 4000
-    assert client.models.calls[1]["config"].http_options.timeout <= 4000
+    assert client.models.calls[0]["config"].http_options.timeout == 10_000
+    assert client.models.calls[1]["config"].http_options.timeout == 12_000
+    assert all(
+        call["config"].http_options.timeout >= 10_000
+        for call in client.models.calls
+    )
 
 
 
@@ -440,6 +446,7 @@ def test_gemini_calls_on_same_provider_run_concurrently() -> None:
     calls = client.models.calls
     assert len(calls) == 2
     assert sorted(call["config"].http_options.timeout for call in calls) == [
-        2000,
-        4000,
+        10_000,
+        10_000,
     ]
+    assert all(call["config"].http_options.timeout >= 10_000 for call in calls)
