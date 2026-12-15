@@ -46,12 +46,18 @@ def test_search_rejects_invalid_query_and_result_count() -> None:
     assert not tool.execute({"query": "ok", "max_results": 99}).success
 
 
-def test_search_errors_log_provider_exception_type_and_message(caplog) -> None:
-    private_query = "private-query-do-not-log"
+def test_search_errors_redact_raw_and_encoded_queries_from_tracebacks(caplog) -> None:
+    private_query = "private query with spaces"
+    encoded_forms = {
+        private_query,
+        research.urllib.parse.quote(private_query),
+        research.urllib.parse.quote_plus(private_query),
+    }
 
     def fail(query: str, limit: int) -> list[dict[str, str]]:
         raise TimeoutError(
-            f"provider timed out for https://search.example.test/?q={query}"
+            "provider timed out for "
+            f"https://search.example.test/?q={research.urllib.parse.quote_plus(query)}"
         )
 
     result = WebSearchTool(searcher=fail).execute({"query": private_query})
@@ -59,10 +65,10 @@ def test_search_errors_log_provider_exception_type_and_message(caplog) -> None:
     assert not result.success
     assert "Web search failed" in (result.error or "")
     assert "TimeoutError" in caplog.text
-    assert private_query not in caplog.text
     assert "provider timed out for https://search.example.test/?[REDACTED]" in caplog.text
-    assert private_query not in (result.error or "")
-
+    assert "Traceback (most recent call last)" in caplog.text
+    assert all(variant not in caplog.text for variant in encoded_forms)
+    assert all(variant not in (result.error or "") for variant in encoded_forms)
 
 def test_fetch_tool_returns_page_content() -> None:
     expected = {
