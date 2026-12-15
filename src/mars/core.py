@@ -20,6 +20,7 @@ from .tools import ModelTurn, ToolCall, ToolPermission, ToolRegistry, ToolResult
 logger = logging.getLogger(__name__)
 
 MAX_CONTEXT_MESSAGES = 40
+CHAT_REQUEST_BUDGET_SECONDS = 30.0
 MAX_CONTEXT_CHARS = 28000
 SUMMARY_ITEM_CHARS = 360
 _CORRECTION_SIGNAL = re.compile(
@@ -163,8 +164,30 @@ class Mars:
             }
             for spec in self.tools.list_specs()
         ]
-        for _ in range(self.max_tool_rounds):
-            turn: ModelTurn = generate_turn(messages, tool_specs)
+        request_started = time.perf_counter()
+        deadline = request_started + CHAT_REQUEST_BUDGET_SECONDS
+        failed_tools: set[str] = set()
+        for attempt in range(self.max_tool_rounds + 1):
+            if time.perf_counter() >= deadline:
+                messages.append(Message(
+                    role="system",
+                    content=(
+                        "The 30-second request budget has expired. Do not call tools. "
+                        "Answer now using only information already available; state "
+                        "what could not be verified."
+                    ),
+                ))
+                tool_specs = []
+            model_started = time.perf_counter()
+            try:
+                turn: ModelTurn = generate_turn(messages, tool_specs)
+            finally:
+                logger.info(
+                    "Model attempt completed (attempt=%d, duration_ms=%.1f, remaining_budget_ms=%.1f)",
+                    attempt + 1,
+                    (time.perf_counter() - model_started) * 1000,
+                    max(0.0, deadline - time.perf_counter()) * 1000,
+                )
             if not turn.tool_calls:
                 if conversation is not None:
                     conversation.add(Message(role="user", content=message))
@@ -178,11 +201,43 @@ class Mars:
                 )
             )
             for call in turn.tool_calls:
-                result = self.execute_tool(
-                    call.name,
-                    call.arguments,
-                    allowed_permissions=allowed_permissions,
-                )
+                if time.perf_counter() >= deadline:
+                    result = ToolResult(
+                        success=False,
+                        error="The 30-second request budget expired. Answer without further tools.",
+                    )
+                    messages.append(Message(
+                        role="system",
+                        content=(
+                            "The request budget has expired. Do not call any more tools. "
+                            "Answer now using the evidence already available and state "
+                            "any uncertainty."
+                        ),
+                    ))
+                elif call.name in failed_tools:
+                    result = ToolResult(
+                        success=False,
+                        error=(
+                            "This tool already failed earlier in this request. "
+                            "Do not call it again; answer without it."
+                        ),
+                    )
+                else:
+                    result = self.execute_tool(
+                        call.name,
+                        call.arguments,
+                        allowed_permissions=allowed_permissions,
+                    )
+                    if not result.success:
+                        failed_tools.add(call.name)
+                        messages.append(Message(
+                            role="system",
+                            content=(
+                                f"The {call.name} tool failed. Do not call it again "
+                                "during this request. Answer without it using available "
+                                "information, and clearly state what could not be verified."
+                            ),
+                        ))
                 messages.append(
                     Message(
                         role="tool",
