@@ -167,7 +167,7 @@ class Mars:
         request_started = time.perf_counter()
         deadline = request_started + CHAT_REQUEST_BUDGET_SECONDS
         failed_tools: set[str] = set()
-        for attempt in range(self.max_tool_rounds + 1):
+        for attempt in range(self.max_tool_rounds):
             if time.perf_counter() >= deadline:
                 messages.append(Message(
                     role="system",
