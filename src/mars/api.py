@@ -213,7 +213,11 @@ def create_app(
             ) from exc
         except Exception as exc:
             error_type = type(exc).__name__
-            logger.exception("MARS chat request failed request_id=%s mode=%s", request_id, payload.mode)
+            logger.exception(
+                "MARS chat request failed request_id=%s mode=%s",
+                request_id,
+                payload.mode,
+            )
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="MARS could not complete the request. Check server logs.",
