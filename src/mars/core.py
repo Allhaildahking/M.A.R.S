@@ -364,13 +364,21 @@ class Mars:
     ) -> ModelTurn:
         """Pass request limits to providers that support them."""
         parameters = inspect.signature(generate_turn).parameters
+        accepts_kwargs = any(
+            parameter.kind is inspect.Parameter.VAR_KEYWORD
+            for parameter in parameters.values()
+        )
         limits = {
             "timeout_seconds": timeout_seconds,
             "deadline": deadline,
             "request_id": request_id,
             "allow_fallback": allow_fallback,
         }
-        kwargs = {key: value for key, value in limits.items() if key in parameters}
+        kwargs = {
+            key: value
+            for key, value in limits.items()
+            if key in parameters or accepts_kwargs
+        }
         return generate_turn(messages, tool_specs, **kwargs)  # type: ignore[operator,return-value]
 
     @staticmethod
