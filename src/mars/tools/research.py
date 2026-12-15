@@ -11,6 +11,7 @@ import concurrent.futures
 import http.client
 import ipaddress
 import logging
+import re
 import socket
 import threading
 import time
@@ -24,6 +25,16 @@ from typing import Any
 from .models import ToolPermission, ToolResult, ToolSpec
 
 logger = logging.getLogger(__name__)
+
+
+def _redact_search_error(message: str, query: str) -> str:
+    """Keep provider diagnostics useful without logging the user's search terms."""
+    redacted = message.replace(query, "[REDACTED]")
+    return re.sub(
+        r"(https?://[^\\s?#]+)\\?[^\\s)#]*",
+        r"\\1?[REDACTED]",
+        redacted,
+    )
 
 
 class _SearchCircuitBreaker:
@@ -392,8 +403,7 @@ class WebSearchTool:
                 logger.warning(
                     "DDGS search raised exception (exception_type=%s, message=%s)",
                     type(provider_error).__name__,
-                    str(provider_error),
-                    exc_info=True,
+                    _redact_search_error(str(provider_error), query.strip()),
                 )
                 raise
 
@@ -449,10 +459,9 @@ class WebSearchTool:
             logger.warning(
                 "Web search failed (exception_type=%s, message=%s, errno=%s, status_code=%s)",
                 type(error).__name__,
-                str(error),
+                _redact_search_error(str(error), query.strip()),
                 errno if isinstance(errno, int) else None,
                 status_code if isinstance(status_code, int) else None,
-                exc_info=True,
             )
             return ToolResult(
                 success=False,
