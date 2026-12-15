@@ -6,6 +6,7 @@ Provenance marker: MARS-DG-2026
 """
 
 import logging
+import time
 import re
 from typing import Any
 
@@ -57,7 +58,10 @@ class GeminiProvider:
             if fallback_model is not None
             else settings.gemini_fallback_model
         )
-        self.client = client or genai.Client(api_key=api_key or settings.gemini_api_key)
+        self.client = client or genai.Client(
+            api_key=api_key or settings.gemini_api_key,
+            http_options=types.HttpOptions(timeout=15_000),
+        )
 
     @staticmethod
     def _system_instruction(messages: list[Message]) -> str | None:
@@ -143,6 +147,7 @@ class GeminiProvider:
         messages: list[Message],
     ) -> Any:
         contents = self._contents(messages)
+        primary_started = time.perf_counter()
         try:
             return self.client.models.generate_content(
                 model=self.model,
@@ -150,6 +155,10 @@ class GeminiProvider:
                 config=config,
             )
         except Exception as exc:
+            logger.info(
+                "Gemini primary attempt duration_ms=%.1f",
+                (time.perf_counter() - primary_started) * 1000,
+            )
             status_code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
             if (
                 status_code not in TRANSIENT_PROVIDER_STATUS_CODES
@@ -164,11 +173,18 @@ class GeminiProvider:
                 status_code,
                 self.fallback_model,
             )
-            return self.client.models.generate_content(
-                model=self.fallback_model,
-                contents=contents,
-                config=config,
-            )
+            fallback_started = time.perf_counter()
+            try:
+                return self.client.models.generate_content(
+                    model=self.fallback_model,
+                    contents=contents,
+                    config=config,
+                )
+            finally:
+                logger.info(
+                    "Gemini fallback attempt duration_ms=%.1f",
+                    (time.perf_counter() - fallback_started) * 1000,
+                )
 
     def generate(self, messages: list[Message]) -> str:
         response = self._generate_content(
