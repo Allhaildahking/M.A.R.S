@@ -328,15 +328,17 @@ class WebSearchTool:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 8:
             return ToolResult(success=False, error="max_results must be an integer from 1 to 8.")
         try:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-                future = executor.submit(self._searcher, query.strip(), limit)
-                try:
-                    raw_results = future.result(timeout=8.0)
-                except concurrent.futures.TimeoutError as error:
-                    future.cancel()
-                    raise TimeoutError(
-                        "Web search exceeded its 8-second deadline."
-                    ) from error
+            executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+            future = executor.submit(self._searcher, query.strip(), limit)
+            try:
+                raw_results = future.result(timeout=8.0)
+            except concurrent.futures.TimeoutError as error:
+                future.cancel()
+                raise TimeoutError(
+                    "Web search exceeded its 8-second deadline."
+                ) from error
+            finally:
+                executor.shutdown(wait=False, cancel_futures=True)
             results = []
             seen_urls: set[str] = set()
             for item in raw_results:
