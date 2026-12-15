@@ -1,7 +1,7 @@
 import socket
 
-from mars.tools import ToolPermission, ToolRegistry, ToolResult
 import mars.tools.research as research
+from mars.tools import ToolPermission, ToolRegistry, ToolResult
 from mars.tools.research import (
     WebFetchTool,
     WebResearchTool,
@@ -419,7 +419,10 @@ def test_search_circuit_breaker_opens_after_two_failures_and_skips_calls(monkeyp
     tool = WebSearchTool(searcher=lambda query, limit: calls.append(query) or [])
 
     monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", breaker)
-    monkeypatch.setattr(tool, "_searcher", lambda query, limit: (_ for _ in ()).throw(OSError("offline")))
+    def fail_search(query: str, limit: int) -> list[dict[str, str]]:
+        raise OSError("offline")
+
+    monkeypatch.setattr(tool, "_searcher", fail_search)
     assert not tool.execute({"query": "first failure"}).success
     assert not tool.execute({"query": "second failure"}).success
 
@@ -429,7 +432,9 @@ def test_search_circuit_breaker_opens_after_two_failures_and_skips_calls(monkeyp
     assert calls == []
 
 
-def test_search_circuit_breaker_allows_one_probe_and_reopens_immediately_on_probe_failure(monkeypatch) -> None:
+def test_search_circuit_breaker_allows_one_probe_and_reopens_on_failure(
+    monkeypatch,
+) -> None:
     clock = [100.0]
     monkeypatch.setattr(research.time, "monotonic", lambda: clock[0])
     breaker = research._SearchCircuitBreaker()
