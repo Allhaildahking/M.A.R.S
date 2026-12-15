@@ -21,6 +21,9 @@ class FakeModels:
 class FakeClient:
     def __init__(self, response: object) -> None:
         self.models = FakeModels(response)
+        self._api_client = SimpleNamespace(
+            _http_options=SimpleNamespace(timeout=15_000)
+        )
 
 
 def test_gemini_provider_sends_system_messages_as_system_instruction() -> None:
@@ -169,6 +172,9 @@ class SequenceModels:
 class SequenceClient:
     def __init__(self, outcomes: list[object]) -> None:
         self.models = SequenceModels(outcomes)
+        self._api_client = SimpleNamespace(
+            _http_options=SimpleNamespace(timeout=15_000)
+        )
 
 
 def test_gemini_provider_falls_back_after_temporary_service_unavailable() -> None:
@@ -268,3 +274,73 @@ def test_gemini_provider_falls_back_after_primary_timeout() -> None:
         "primary-model",
         "fallback-model",
     ]
+
+def test_gemini_provider_applies_per_attempt_timeout_and_request_id(caplog) -> None:
+    client = FakeClient(SimpleNamespace(text="Bounded answer", candidates=[]))
+    provider = GeminiProvider(model="primary-model", client=client)  # type: ignore[arg-type]
+    caplog.set_level("WARNING", logger="mars.providers")
+
+    answer = provider.generate(
+        [Message(role="user", content="Hello.")],
+        timeout_seconds=4.5,
+        request_id="trace1234",
+        allow_fallback=False,
+    )
+
+    assert answer == "Bounded answer"
+    assert client._api_client._http_options.timeout == 4500
+    assert "Gemini primary attempt request_id=trace1234" in caplog.text
+
+
+def test_gemini_skips_fallback_when_less_than_three_seconds_remain() -> None:
+    client = SequenceClient([
+        httpx.ReadTimeout("primary model request timed out"),
+        "Must not be used",
+    ])
+    provider = GeminiProvider(
+        model="primary-model",
+        fallback_model="fallback-model",
+        client=client,  # type: ignore[arg-type]
+    )
+
+    try:
+        provider.generate_turn(
+            [Message(role="user", content="Hello.")],
+            [],
+            timeout_seconds=2.0,
+            deadline=__import__("time").perf_counter() + 2.0,
+            request_id="trace1234",
+        )
+    except httpx.ReadTimeout:
+        pass
+    else:
+        raise AssertionError("Fallback must be skipped with less than 3 seconds left.")
+
+    assert [call["model"] for call in client.models.calls] == ["primary-model"]
+    assert client._api_client._http_options.timeout <= 2000
+
+
+def test_gemini_fallback_timeout_is_bounded_by_remaining_budget() -> None:
+    client = SequenceClient([
+        httpx.ReadTimeout("primary model request timed out"),
+        "Fallback answer",
+    ])
+    provider = GeminiProvider(
+        model="primary-model",
+        fallback_model="fallback-model",
+        client=client,  # type: ignore[arg-type]
+    )
+
+    answer = provider.generate(
+        [Message(role="user", content="Hello.")],
+        timeout_seconds=4.0,
+        request_id="trace1234",
+    )
+
+    assert answer == "Fallback answer"
+    assert [call["model"] for call in client.models.calls] == [
+        "primary-model",
+        "fallback-model",
+    ]
+    assert client._api_client._http_options.timeout <= 4000
+
