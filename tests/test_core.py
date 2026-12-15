@@ -122,17 +122,18 @@ def test_mars_can_execute_a_registered_tool() -> None:
 def test_tool_execution_logs_status_without_logging_arguments(caplog) -> None:
     mars = Mars(EchoProvider())
     mars.tools.register(EchoTool())
-    caplog.set_level("INFO", logger="mars.core")
+    caplog.set_level("WARNING", logger="mars.core")
 
     result = mars.execute_tool(
         "echo",
         {"text": "private-tool-argument"},
         allowed_permissions={ToolPermission.READ},
+        request_id="conv1234",
     )
 
     assert result.success is True
     assert "Tool execution started (tool=echo)" in caplog.text
-    assert "Tool execution succeeded (tool=echo, duration_ms=" in caplog.text
+    assert "Tool execution finished request_id=conv1234 (tool=echo, status=success, duration_ms=" in caplog.text
     assert "private-tool-argument" not in caplog.text
 
 
@@ -396,3 +397,68 @@ def test_expired_request_budget_disables_tools_and_requests_final_answer(monkeyp
     assert provider.seen_messages[0][-1].role == "system"
     assert "budget has expired" in provider.seen_messages[0][-1].content
     assert provider.seen_messages[0] is not None
+
+class LimitAwareProvider:
+    def __init__(self, *, fail: bool = False) -> None:
+        self.fail = fail
+        self.calls: list[dict[str, object]] = []
+
+    def generate(self, messages: list[Message]) -> str:
+        return "unused"
+
+    def generate_turn(
+        self,
+        messages: list[Message],
+        tool_specs: list[dict[str, object]],
+        *,
+        timeout_seconds: float,
+        deadline: float | None,
+        request_id: str,
+        allow_fallback: bool,
+    ) -> ModelTurn:
+        self.calls.append({
+            "timeout_seconds": timeout_seconds,
+            "deadline": deadline,
+            "request_id": request_id,
+            "allow_fallback": allow_fallback,
+            "tool_specs": tool_specs,
+        })
+        if self.fail:
+            raise TimeoutError("model timed out")
+        return ModelTurn(text="Final answer from available context.")
+
+
+def test_expired_budget_uses_eight_second_final_call_and_plain_fallback(monkeypatch) -> None:
+    import mars.core as core
+
+    monkeypatch.setattr(core, "CHAT_REQUEST_BUDGET_SECONDS", 0.0)
+    provider = LimitAwareProvider(fail=True)
+    mars = Mars(provider)
+
+    answer = mars.respond(
+        "Find the latest update.",
+        conversation_id="abc12345-session",
+    )
+
+    assert answer == "I couldn't get live results in time."
+    assert provider.calls == [{
+        "timeout_seconds": 8.0,
+        "deadline": None,
+        "request_id": "abc12345",
+        "allow_fallback": False,
+        "tool_specs": [],
+    }]
+
+
+def test_model_attempt_timing_is_warning_with_request_id(caplog) -> None:
+    provider = LimitAwareProvider()
+    mars = Mars(provider)
+    caplog.set_level("WARNING", logger="mars.core")
+
+    answer = mars.respond("Hello.", conversation_id="trace1234-session")
+
+    assert answer == "Final answer from available context."
+    assert "Model attempt completed request_id=trace1234" in caplog.text
+    assert provider.calls[0]["timeout_seconds"] <= 15.0
+    assert provider.calls[0]["request_id"] == "trace1234"
+
