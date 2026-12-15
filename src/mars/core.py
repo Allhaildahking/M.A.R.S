@@ -127,7 +127,7 @@ class Mars:
                 role="system",
                 content=(
                     MARS_SYSTEM_INSTRUCTIONS
-                    + "\\n\\n"
+                    + "\n\n"
                     + _current_datetime_instruction().content
                 ),
             )
