@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+import time
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
@@ -171,18 +172,29 @@ def create_app(
             "trade-offs when useful. Be explicit about what was verified versus inferred. Do not "
             "claim to expose live tool traces or logs unless they are actually provided."
         )
+        request_started = time.perf_counter()
+        engine_started = request_started
         try:
             engine = get_engine()
+            engine_ready_ms = (time.perf_counter() - engine_started) * 1000
             conversation = engine.conversations.get_or_create(scoped_id)
             # Seed only an empty, session-scoped conversation after a backend restart.
             if not conversation.messages and payload.history:
                 for item in payload.history:
                     conversation.add(Message(role=item.role, content=item.content))
+            generation_started = time.perf_counter()
             answer = engine.respond(
                 payload.message,
                 conversation_id=scoped_id,
                 allowed_permissions={ToolPermission.READ},
                 extra_system_instructions=mode_instruction,
+            )
+            generation_ms = (time.perf_counter() - generation_started) * 1000
+            logger.info(
+                "MARS chat timing engine_ready_ms=%.1f generation_ms=%.1f total_ms=%.1f provider=gemini",
+                engine_ready_ms,
+                generation_ms,
+                (time.perf_counter() - request_started) * 1000,
             )
         except HTTPException:
             raise
