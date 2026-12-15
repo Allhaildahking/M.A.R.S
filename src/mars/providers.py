@@ -10,7 +10,9 @@ import re
 import time
 from typing import Any
 
+import httpx
 from google import genai
+from google.genai import errors as genai_errors
 from google.genai import types
 
 from .config import settings
@@ -19,6 +21,7 @@ from .tools import ModelTurn, ToolCall
 
 logger = logging.getLogger(__name__)
 TRANSIENT_PROVIDER_STATUS_CODES = {429, 500, 502, 503, 504}
+GENAI_TIMEOUT_ERROR = getattr(genai_errors, "TimeoutError", ())
 LIVE_RESEARCH_PATTERN = re.compile(
     r"\b(latest|recent|current|today|breaking|live|up.to.date|news|press releases?|"
     r"recent developments|this week)\b",
@@ -165,17 +168,26 @@ class GeminiProvider:
                 (time.perf_counter() - primary_started) * 1000,
             )
             status_code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+            timeout_types = (httpx.TimeoutException, TimeoutError)
+            is_timeout = isinstance(exc, timeout_types) or (
+                isinstance(GENAI_TIMEOUT_ERROR, type)
+                and isinstance(exc, GENAI_TIMEOUT_ERROR)
+            ) or (
+                exc.__class__.__module__.startswith("google.genai")
+                and "timeout" in exc.__class__.__name__.lower()
+            )
             if (
-                status_code not in TRANSIENT_PROVIDER_STATUS_CODES
+                (status_code not in TRANSIENT_PROVIDER_STATUS_CODES and not is_timeout)
                 or not self.fallback_model
                 or self.fallback_model == self.model
             ):
                 raise
 
+            failure_kind = "timeout" if is_timeout else f"HTTP {status_code}"
             logger.warning(
-                "Gemini primary model %s returned HTTP %s; retrying once with fallback model %s.",
+                "Gemini primary model %s returned %s; retrying once with fallback model %s.",
                 self.model,
-                status_code,
+                failure_kind,
                 self.fallback_model,
             )
             fallback_started = time.perf_counter()
