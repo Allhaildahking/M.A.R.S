@@ -7,6 +7,7 @@ from mars.api import create_app
 from mars.conversation import Conversation
 from mars.core import Mars, Message
 from mars.providers import EchoProvider
+from mars.session_security import ChatRateLimiter
 from mars.voice import VoiceSessionRegistry
 
 
@@ -352,3 +353,33 @@ def test_websocket_signature_includes_query_string(monkeypatch) -> None:
         reply = websocket.receive_json()
 
     assert "Signed query is accepted." in reply["token"]
+
+
+
+def test_voice_prompts_are_rate_limited_through_shared_limiter(monkeypatch) -> None:
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "test-twilio-token")
+    monkeypatch.setenv("MARS_PUBLIC_BASE_URL", "https://voice.example.test")
+    limiter = ChatRateLimiter()
+    client = TestClient(
+        create_app(mars=Mars(provider=EchoProvider()), rate_limiter=limiter)
+    )
+    headers = signed_headers("wss://voice.example.test/voice/ws")
+
+    with client.websocket_connect("/voice/ws", headers=headers) as websocket:
+        websocket.send_json({"type": "setup", "sessionId": "limited-call"})
+        for index in range(8):
+            websocket.send_json({
+                "type": "prompt",
+                "voicePrompt": f"Question {index}",
+                "last": True,
+            })
+            assert websocket.receive_json()["type"] == "text"
+
+        websocket.send_json({
+            "type": "prompt",
+            "voicePrompt": "One more question",
+            "last": True,
+        })
+        limited = websocket.receive_json()
+
+    assert "too quickly" in limited["token"].lower()

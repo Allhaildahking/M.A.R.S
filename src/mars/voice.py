@@ -23,6 +23,7 @@ from starlette.concurrency import run_in_threadpool
 from twilio.request_validator import RequestValidator
 
 from .core import Mars
+from .session_security import RateLimiter
 from .tools import ToolPermission
 
 
@@ -203,15 +204,29 @@ def _limit_spoken_text(value: str) -> str:
     return shortened + "... I can continue if you'd like."
 
 
-def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
-    """Build authenticated TwiML and Conversation Relay WebSocket routes."""
+def build_voice_router(
+    get_mars: Callable[[], Mars], *, rate_limiter: RateLimiter
+) -> APIRouter:
+    """Build authenticated TwiML and Conversation Relay routes with shared quotas."""
     router = APIRouter()
     sessions = VoiceSessionRegistry()
+    limiter = rate_limiter
 
     @router.post("/voice/incoming")
     async def incoming_call(request: Request) -> Response:
         body = await request.body()
         _validate_http_twilio_request(request, body)
+        params = dict(parse_qsl(body.decode("utf-8"), keep_blank_values=True))
+        client_ip = request.client.host if request.client else "unknown"
+        allowed, retry_after = limiter.check(
+            params.get("CallSid", "incoming-call"), client_ip, scope="voice"
+        )
+        if not allowed:
+            raise HTTPException(
+                status_code=429,
+                detail="Voice call rate limit reached.",
+                headers={"Retry-After": str(retry_after)},
+            )
         base = _public_base_url()
         websocket_url = "wss://" + base.removeprefix("https://") + "/voice/ws"
         greeting = "Hello. This is M.A.R.S. Ask me a research question, and I'll investigate it."
@@ -306,6 +321,20 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                             continue
                         session_id = candidate_id
                     sessions.touch(session_id)
+                    client_ip = websocket.client.host if websocket.client else "unknown"
+                    allowed, retry_after = limiter.check(
+                        session_id, client_ip, scope="voice"
+                    )
+                    if not allowed:
+                        await websocket.send_text(json.dumps({
+                            "type": "text",
+                            "token": (
+                                "You're sending questions too quickly. "
+                                "Please wait a moment before trying again."
+                            ),
+                            "last": True,
+                        }))
+                        continue
                     if len(prompt) > MAX_VOICE_PROMPT_CHARS:
                         answer = (
                             "That's a lot to cover in one phone question. "

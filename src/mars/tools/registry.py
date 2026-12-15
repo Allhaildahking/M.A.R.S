@@ -5,6 +5,8 @@ Project: MARS (Multifunctional Autonomous Reasoning System)
 Provenance marker: MARS-DG-2026
 """
 
+from jsonschema import Draft202012Validator, ValidationError
+
 from .models import Tool, ToolPermission, ToolResult, ToolSpec
 
 
@@ -20,6 +22,7 @@ class ToolRegistry:
             raise ValueError("Tool name cannot be empty.")
         if name in self._tools:
             raise ValueError(f"Tool already registered: {name}")
+        Draft202012Validator.check_schema(tool.spec.input_schema)
         self._tools[name] = tool
 
     def get(self, name: str) -> Tool:
@@ -44,13 +47,19 @@ class ToolRegistry:
             # back to the reasoning loop instead of failing the whole request.
             return ToolResult(success=False, error=f"Unknown tool: {name}")
         required = tool.spec.permission
-        allowed = allowed_permissions or set()
+        allowed = allowed_permissions if allowed_permissions is not None else set()
         if required not in allowed:
             return ToolResult(
                 success=False,
                 error=f"Permission denied for tool '{name}': {required.value}",
             )
 
+        if not isinstance(arguments, dict):
+            return ToolResult(success=False, error=f"Invalid arguments for tool '{name}'.")
+        try:
+            Draft202012Validator(tool.spec.input_schema).validate(arguments)
+        except ValidationError:
+            return ToolResult(success=False, error=f"Invalid arguments for tool '{name}'.")
         try:
             return tool.execute(arguments)
         except Exception as error:

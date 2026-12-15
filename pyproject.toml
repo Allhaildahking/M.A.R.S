@@ -17,6 +17,8 @@ dependencies = [
   "fastapi>=0.115",
   "uvicorn[standard]>=0.30",
   "twilio>=9.0",
+  "redis>=5.0",
+  "jsonschema>=4.23",
 ]
 
 [project.optional-dependencies]
