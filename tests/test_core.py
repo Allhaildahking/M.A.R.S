@@ -425,7 +425,8 @@ def test_every_model_request_includes_current_lagos_datetime() -> None:
     parsed = datetime.fromisoformat(timestamp)
     assert parsed.tzinfo is not None
     assert parsed.utcoffset().total_seconds() == 3600
-    assert parsed.utcoffset().total_seconds() == ZoneInfo("Africa/Lagos").utcoffset(parsed).total_seconds()
+    expected_offset = ZoneInfo("Africa/Lagos").utcoffset(parsed)
+    assert parsed.utcoffset().total_seconds() == expected_offset.total_seconds()
 
 
 class LimitAwareProvider:
