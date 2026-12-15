@@ -77,7 +77,7 @@ class GeminiProvider:
                 response = message.tool_response or {"output": message.content}
                 contents.append(
                     types.Content(
-                        role="tool",
+                        role="user",
                         parts=[
                             types.Part(
                                 function_response=types.FunctionResponse(
