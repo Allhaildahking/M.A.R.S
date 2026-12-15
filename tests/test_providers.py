@@ -283,13 +283,13 @@ def test_gemini_provider_applies_per_attempt_timeout_and_request_id(caplog) -> N
     answer = provider.generate(
         [Message(role="user", content="Hello.")],
         timeout_seconds=4.5,
-        request_id="trace1234",
+        request_id="trace123",
         allow_fallback=False,
     )
 
     assert answer == "Bounded answer"
     assert client._api_client._http_options.timeout == 4500
-    assert "Gemini primary attempt request_id=trace1234" in caplog.text
+    assert "Gemini primary attempt request_id=trace123" in caplog.text
 
 
 def test_gemini_skips_fallback_when_less_than_three_seconds_remain() -> None:
@@ -309,7 +309,7 @@ def test_gemini_skips_fallback_when_less_than_three_seconds_remain() -> None:
             [],
             timeout_seconds=2.0,
             deadline=__import__("time").perf_counter() + 2.0,
-            request_id="trace1234",
+            request_id="trace123",
         )
     except httpx.ReadTimeout:
         pass
@@ -335,11 +335,11 @@ def test_gemini_fallback_timeout_is_bounded_by_remaining_budget(caplog) -> None:
     answer = provider.generate(
         [Message(role="user", content="Hello.")],
         timeout_seconds=4.0,
-        request_id="trace1234",
+        request_id="trace123",
     )
 
     assert answer == "Fallback answer"
-    assert "Gemini fallback attempt request_id=trace1234 duration_ms=" in caplog.text
+    assert "Gemini fallback attempt request_id=trace123 duration_ms=" in caplog.text
     assert [call["model"] for call in client.models.calls] == [
         "primary-model",
         "fallback-model",
