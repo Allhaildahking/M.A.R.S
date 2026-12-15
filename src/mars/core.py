@@ -355,7 +355,7 @@ class Mars:
         request_id: str,
         allow_fallback: bool,
     ) -> ModelTurn:
-        """Pass request limits to providers that support them; retain test/provider compatibility."""
+        """Pass request limits to providers that support them."""
         parameters = inspect.signature(generate_turn).parameters
         limits = {
             "timeout_seconds": timeout_seconds,
