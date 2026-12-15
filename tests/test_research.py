@@ -371,3 +371,39 @@ def test_https_connection_falls_back_and_preserves_tls_hostname(monkeypatch) -> 
     assert connected == [(addresses[0], 443), (addresses[1], 443)]
     assert server_names == ["example.com"]
     assert connection.sock is not None
+
+
+
+def test_search_enforces_eight_second_hard_deadline(monkeypatch) -> None:
+    import mars.tools.research as research
+
+    class FakeFuture:
+        def result(self, timeout: float):
+            assert timeout == 8.0
+            raise research.concurrent.futures.TimeoutError()
+
+        def cancel(self) -> bool:
+            return True
+
+    class FakeExecutor:
+        def __init__(self, max_workers: int):
+            assert max_workers == 1
+
+        def submit(self, function, *args):
+            return FakeFuture()
+
+        def shutdown(self, *, wait: bool, cancel_futures: bool) -> None:
+            assert wait is False
+            assert cancel_futures is True
+
+    monkeypatch.setattr(
+        research.concurrent.futures,
+        "ThreadPoolExecutor",
+        FakeExecutor,
+    )
+    result = WebSearchTool(searcher=lambda query, limit: []).execute(
+        {"query": "deadline test"}
+    )
+
+    assert not result.success
+    assert "Web search failed" in (result.error or "")
