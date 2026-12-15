@@ -7,7 +7,6 @@ Provenance marker: MARS-DG-2026
 
 import logging
 import re
-import threading
 import time
 from typing import Any
 
@@ -71,7 +70,6 @@ class GeminiProvider:
             api_key=api_key or settings.gemini_api_key,
             http_options=types.HttpOptions(timeout=15_000),
         )
-        self._request_lock = threading.Lock()
 
     @staticmethod
     def _system_instruction(messages: list[Message]) -> str | None:
@@ -150,13 +148,6 @@ class GeminiProvider:
         )
         return bool(LIVE_RESEARCH_PATTERN.search(latest_user_message))
 
-    def _set_request_timeout(self, timeout_seconds: float) -> None:
-        """Apply a per-attempt timeout to the shared Google GenAI HTTP client."""
-        api_client = getattr(self.client, "_api_client", None)
-        http_options = getattr(api_client, "_http_options", None)
-        if http_options is not None:
-            http_options.timeout = max(1, int(timeout_seconds * 1000))
-
     def _generate_content(
         self,
         *,
@@ -176,13 +167,18 @@ class GeminiProvider:
         primary_timeout = min(15.0, timeout_seconds, remaining)
         primary_started = time.perf_counter()
         try:
-            with self._request_lock:
-                self._set_request_timeout(primary_timeout)
-                response = self.client.models.generate_content(
-                    model=self.model,
-                    contents=contents,
-                    config=config,
-                )
+            primary_config = config.model_copy(
+                update={
+                    "http_options": types.HttpOptions(
+                        timeout=max(1, int(primary_timeout * 1000))
+                    )
+                }
+            )
+            response = self.client.models.generate_content(
+                model=self.model,
+                contents=contents,
+                config=primary_config,
+            )
             logger.warning(
                 "Gemini primary attempt request_id=%s duration_ms=%.1f timeout_s=%.2f",
                 request_id,
@@ -240,13 +236,18 @@ class GeminiProvider:
             )
             fallback_started = time.perf_counter()
             try:
-                with self._request_lock:
-                    self._set_request_timeout(fallback_timeout)
-                    return self.client.models.generate_content(
-                        model=self.fallback_model,
-                        contents=contents,
-                        config=config,
-                    )
+                fallback_config = config.model_copy(
+                    update={
+                        "http_options": types.HttpOptions(
+                            timeout=max(1, int(fallback_timeout * 1000))
+                        )
+                    }
+                )
+                return self.client.models.generate_content(
+                    model=self.fallback_model,
+                    contents=contents,
+                    config=fallback_config,
+                )
             finally:
                 logger.warning(
                     "Gemini fallback attempt request_id=%s duration_ms=%.1f timeout_s=%.2f",
