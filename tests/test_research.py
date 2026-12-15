@@ -1,6 +1,7 @@
 import socket
 
 from mars.tools import ToolPermission, ToolRegistry, ToolResult
+import mars.tools.research as research
 from mars.tools.research import (
     WebFetchTool,
     WebResearchTool,
@@ -45,7 +46,7 @@ def test_search_rejects_invalid_query_and_result_count() -> None:
     assert not tool.execute({"query": "ok", "max_results": 99}).success
 
 
-def test_search_errors_are_logged_without_query_or_exception_message(caplog) -> None:
+def test_search_errors_log_provider_exception_type_and_message(caplog) -> None:
     private_query = "private-query-do-not-log"
 
     def fail(query: str, limit: int) -> list[dict[str, str]]:
@@ -57,7 +58,7 @@ def test_search_errors_are_logged_without_query_or_exception_message(caplog) -> 
     assert "Web search failed" in (result.error or "")
     assert "TimeoutError" in caplog.text
     assert private_query not in caplog.text
-    assert "provider timed out" not in caplog.text
+    assert "provider timed out for private-query-do-not-log" in caplog.text
     assert private_query not in (result.error or "")
 
 
@@ -407,3 +408,88 @@ def test_search_enforces_eight_second_hard_deadline(monkeypatch) -> None:
 
     assert not result.success
     assert "Web search failed" in (result.error or "")
+
+
+
+def test_search_circuit_breaker_opens_after_two_failures_and_skips_calls(monkeypatch) -> None:
+    clock = [100.0]
+    monkeypatch.setattr(research.time, "monotonic", lambda: clock[0])
+    breaker = research._SearchCircuitBreaker()
+    calls: list[str] = []
+    tool = WebSearchTool(searcher=lambda query, limit: calls.append(query) or [])
+
+    monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", breaker)
+    monkeypatch.setattr(tool, "_searcher", lambda query, limit: (_ for _ in ()).throw(OSError("offline")))
+    assert not tool.execute({"query": "first failure"}).success
+    assert not tool.execute({"query": "second failure"}).success
+
+    skipped = tool.execute({"query": "must be skipped"})
+    assert not skipped.success
+    assert "Live web search is temporarily unavailable" in (skipped.error or "")
+    assert calls == []
+
+
+def test_search_circuit_breaker_allows_one_probe_and_reopens_immediately_on_probe_failure(monkeypatch) -> None:
+    clock = [100.0]
+    monkeypatch.setattr(research.time, "monotonic", lambda: clock[0])
+    breaker = research._SearchCircuitBreaker()
+    monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", breaker)
+    outcomes = iter([OSError("initial one"), OSError("initial two"), OSError("probe failed")])
+    calls: list[str] = []
+
+    def searcher(query: str, limit: int) -> list[dict[str, str]]:
+        calls.append(query)
+        error = next(outcomes, None)
+        if error:
+            raise error
+        return []
+
+    tool = WebSearchTool(searcher=searcher)
+    assert not tool.execute({"query": "failure one"}).success
+    assert not tool.execute({"query": "failure two"}).success
+    clock[0] += 300.0
+
+    # Exactly one caller gets the half-open probe; another concurrent request is skipped.
+    allowed, is_probe = breaker.allow_search()
+    assert (allowed, is_probe) == (True, True)
+    assert breaker.allow_search() == (False, False)
+    breaker.record_failure(is_probe=True)
+
+    # The failed probe starts a new full cooldown immediately.
+    assert breaker.allow_search() == (False, False)
+    clock[0] += 299.0
+    assert breaker.allow_search() == (False, False)
+    clock[0] += 1.0
+    allowed, is_probe = breaker.allow_search()
+    assert (allowed, is_probe) == (True, True)
+    breaker.record_success()
+    assert breaker.allow_search() == (True, False)
+
+
+def test_search_circuit_breaker_probe_failure_reopens_via_execute(monkeypatch) -> None:
+    clock = [500.0]
+    monkeypatch.setattr(research.time, "monotonic", lambda: clock[0])
+    breaker = research._SearchCircuitBreaker()
+    monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", breaker)
+    outcomes = iter([False, False, True])
+    calls: list[str] = []
+
+    def searcher(query: str, limit: int) -> list[dict[str, str]]:
+        calls.append(query)
+        if next(outcomes):
+            raise OSError("probe offline")
+        return []
+
+    tool = WebSearchTool(searcher=searcher)
+    assert not tool.execute({"query": "initial failure one"}).success
+    assert not tool.execute({"query": "initial failure two"}).success
+    clock[0] += 300.0
+    assert not tool.execute({"query": "single probe"}).success
+    assert len(calls) == 3
+    assert not tool.execute({"query": "blocked after probe"}).success
+    assert len(calls) == 3
+    clock[0] += 300.0
+    assert tool.execute({"query": "successful probe"}).success
+    assert len(calls) == 4
+    assert tool.execute({"query": "normal after reset"}).success
+    assert len(calls) == 5
