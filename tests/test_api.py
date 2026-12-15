@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from mars.api import _build_tool_registry, create_app
 from mars.core import Mars
-from mars.providers import EchoProvider
+from mars.providers import EchoProvider, GeminiProviderError
 
 session_security = importlib.import_module("mars.session_security")
 
@@ -286,3 +286,67 @@ def test_rate_limiter_reports_longest_active_cooldown() -> None:
     allowed, retry_after = limiter.check("session-id", "192.0.2.40")
     assert not allowed
     assert retry_after == 86400 - 10
+
+
+
+def test_chat_uses_unique_request_ids_and_logs_each_completion(caplog) -> None:
+    class RequestIdProvider(EchoProvider):
+        def __init__(self) -> None:
+            self.request_ids: list[str] = []
+
+        def generate_turn(self, messages, tool_specs, **kwargs):
+            self.request_ids.append(kwargs["request_id"])
+            return super().generate_turn(messages, tool_specs, **kwargs)
+
+    provider = RequestIdProvider()
+    client = TestClient(
+        create_app(
+            mars=Mars(provider=provider),
+            api_token="test-token",
+            session_secret=SESSION_SECRET,
+        )
+    )
+    caplog.set_level("WARNING", logger="mars.api")
+
+    for _ in range(2):
+        response = client.post(
+            "/v1/chat",
+            json={"message": "Hello", "conversation_id": "same-conversation"},
+            headers=auth_headers(),
+        )
+        assert response.status_code == 200
+
+    assert len(provider.request_ids) == 2
+    assert all(len(value) == 8 for value in provider.request_ids)
+    assert provider.request_ids[0] != provider.request_ids[1]
+    for request_id in provider.request_ids:
+        assert f"MARS chat completed request_id={request_id}" in caplog.text
+        assert "error_type=none" in caplog.text
+
+
+def test_chat_returns_503_and_logs_failed_request_completion(caplog) -> None:
+    class FailedGeminiProvider(EchoProvider):
+        def generate_turn(self, messages, tool_specs, **kwargs):
+            raise GeminiProviderError("primary and fallback failed")
+
+    client = TestClient(
+        create_app(
+            mars=Mars(provider=FailedGeminiProvider()),
+            api_token="test-token",
+            session_secret=SESSION_SECRET,
+        )
+    )
+    caplog.set_level("WARNING", logger="mars.api")
+
+    response = client.post(
+        "/v1/chat",
+        json={"message": "Hello", "conversation_id": "gemini-failure"},
+        headers=auth_headers(),
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "M.A.R.S. is busy right now. Please try again."
+    }
+    assert "MARS chat completed request_id=" in caplog.text
+    assert "error_type=GeminiProviderError" in caplog.text
