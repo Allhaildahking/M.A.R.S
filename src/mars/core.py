@@ -10,6 +10,8 @@ import json
 import logging
 import re
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -23,6 +25,21 @@ logger = logging.getLogger(__name__)
 MAX_CONTEXT_MESSAGES = 40
 CHAT_REQUEST_BUDGET_SECONDS = 30.0
 MIN_GEMINI_TIMEOUT_SECONDS = 10.0
+LAGOS_TIMEZONE = ZoneInfo("Africa/Lagos")
+
+
+def _current_datetime_instruction() -> Message:
+    """Build a fresh, authoritative local clock instruction for every model request."""
+    current = datetime.now(LAGOS_TIMEZONE)
+    return Message(
+        role="system",
+        content=(
+            "Current date and time: "
+            f"{current.isoformat(timespec='seconds')} (Africa/Lagos, UTC+01:00). "
+            "This timestamp is authoritative for the current date and time. "
+            "Do not substitute dates or times from model training data or memory."
+        ),
+    )
 MAX_CONTEXT_CHARS = 28000
 SUMMARY_ITEM_CHARS = 360
 _CORRECTION_SIGNAL = re.compile(
@@ -105,7 +122,10 @@ class Mars:
         extra_system_instructions: str | None = None,
     ) -> list[Message]:
         compacted_history = self._compact_history(history or [])
-        messages = [Message(role="system", content=MARS_SYSTEM_INSTRUCTIONS)]
+        messages = [
+            Message(role="system", content=MARS_SYSTEM_INSTRUCTIONS),
+            _current_datetime_instruction(),
+        ]
         messages.extend(compacted_history)
         if extra_system_instructions:
             messages.append(Message(role="system", content=extra_system_instructions))
