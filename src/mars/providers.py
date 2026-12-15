@@ -6,8 +6,8 @@ Provenance marker: MARS-DG-2026
 """
 
 import logging
-import time
 import re
+import time
 from typing import Any
 
 from google import genai
