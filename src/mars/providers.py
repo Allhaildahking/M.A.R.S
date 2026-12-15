@@ -16,14 +16,14 @@ from google.genai import errors as genai_errors
 from google.genai import types
 
 from .config import settings
-from .core import Message
+from .core import Message, ModelProviderError
 from .tools import ModelTurn, ToolCall
 
 logger = logging.getLogger(__name__)
 TRANSIENT_PROVIDER_STATUS_CODES = {429, 500, 502, 503, 504}
 
 
-class GeminiProviderError(RuntimeError):
+class GeminiProviderError(ModelProviderError):
     """Raised when Gemini and its configured fallback both fail."""
 
 
@@ -293,7 +293,7 @@ class GeminiProvider:
             allow_fallback=allow_fallback,
         )
         if not response.text:
-            raise RuntimeError("Gemini returned an empty response.")
+            raise GeminiProviderError("Gemini returned an empty response.")
         return response.text
 
     def generate_turn(
@@ -373,5 +373,5 @@ class GeminiProvider:
                 provider_content=provider_content,
             )
         if not response.text:
-            raise RuntimeError("Gemini returned neither text nor a function call.")
+            raise GeminiProviderError("Gemini returned neither text nor a function call.")
         return ModelTurn(text=response.text)
