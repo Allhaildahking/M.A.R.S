@@ -5,6 +5,7 @@ Project: MARS (Multifunctional Autonomous Reasoning System)
 Provenance marker: MARS-DG-2026
 """
 
+import inspect
 import json
 import logging
 import re
@@ -166,29 +167,64 @@ class Mars:
         ]
         request_started = time.perf_counter()
         deadline = request_started + CHAT_REQUEST_BUDGET_SECONDS
+        request_id = conversation_id[:8] if conversation_id else "no-conv"
         failed_tools: set[str] = set()
         for attempt in range(self.max_tool_rounds):
-            if time.perf_counter() >= deadline:
+            remaining = deadline - time.perf_counter()
+            final_attempt = remaining <= 0
+            if final_attempt:
                 messages.append(Message(
                     role="system",
                     content=(
-                        "The 30-second request budget has expired. Do not call tools. "
-                        "Answer now using only information already available; state "
-                        "what could not be verified."
+                        "The request budget has expired. Do not call tools. Give the "
+                        "best concise answer using only information already available. "
+                        "Clearly state what could not be verified."
                     ),
                 ))
                 tool_specs = []
+                model_timeout = 8.0
+            else:
+                model_timeout = min(15.0, remaining)
+
             model_started = time.perf_counter()
             try:
-                turn: ModelTurn = generate_turn(messages, tool_specs)
+                turn: ModelTurn = self._generate_turn_with_limits(
+                    generate_turn,
+                    messages,
+                    tool_specs,
+                    timeout_seconds=model_timeout,
+                    deadline=None if final_attempt else deadline,
+                    request_id=request_id,
+                    allow_fallback=not final_attempt,
+                )
+            except Exception:
+                if final_attempt:
+                    response_text = "I couldn't get live results in time."
+                    if conversation is not None:
+                        conversation.add(Message(role="user", content=message))
+                        conversation.add(Message(role="assistant", content=response_text))
+                    return response_text
+                raise
             finally:
-                logger.info(
-                    "Model attempt completed "
+                logger.warning(
+                    "Model attempt completed request_id=%s "
                     "(attempt=%d, duration_ms=%.1f, remaining_budget_ms=%.1f)",
+                    request_id,
                     attempt + 1,
                     (time.perf_counter() - model_started) * 1000,
                     max(0.0, deadline - time.perf_counter()) * 1000,
                 )
+
+            if final_attempt:
+                response_text = (
+                    turn.text if turn.text and not turn.tool_calls
+                    else "I couldn't get live results in time."
+                )
+                if conversation is not None:
+                    conversation.add(Message(role="user", content=message))
+                    conversation.add(Message(role="assistant", content=response_text))
+                return response_text
+
             if not turn.tool_calls:
                 if conversation is not None:
                     conversation.add(Message(role="user", content=message))
@@ -228,6 +264,7 @@ class Mars:
                         call.name,
                         call.arguments,
                         allowed_permissions=allowed_permissions,
+                        request_id=request_id,
                     )
                     if not result.success:
                         failed_tools.add(call.name)
@@ -268,6 +305,28 @@ class Mars:
             "The requested task may require another step."
         )
 
+
+    @staticmethod
+    def _generate_turn_with_limits(
+        generate_turn: object,
+        messages: list[Message],
+        tool_specs: list[dict[str, object]],
+        *,
+        timeout_seconds: float,
+        deadline: float | None,
+        request_id: str,
+        allow_fallback: bool,
+    ) -> ModelTurn:
+        """Pass request limits to providers that support them; retain test/provider compatibility."""
+        parameters = inspect.signature(generate_turn).parameters
+        limits = {
+            "timeout_seconds": timeout_seconds,
+            "deadline": deadline,
+            "request_id": request_id,
+            "allow_fallback": allow_fallback,
+        }
+        kwargs = {key: value for key, value in limits.items() if key in parameters}
+        return generate_turn(messages, tool_specs, **kwargs)  # type: ignore[operator,return-value]
 
     @staticmethod
     def _compact_history(history: list[Message]) -> list[Message]:
@@ -383,6 +442,7 @@ class Mars:
         arguments: dict[str, object],
         *,
         allowed_permissions: set[ToolPermission] | None = None,
+        request_id: str = "no-conv",
     ) -> ToolResult:
         """Execute a registered tool through the permission boundary."""
         started_at = time.perf_counter()
@@ -391,16 +451,11 @@ class Mars:
             name, arguments, allowed_permissions=allowed_permissions
         )
         duration_ms = (time.perf_counter() - started_at) * 1000
-        if result.success:
-            logger.info(
-                "Tool execution succeeded (tool=%s, duration_ms=%.1f)",
-                name,
-                duration_ms,
-            )
-        else:
-            logger.warning(
-                "Tool execution failed (tool=%s, duration_ms=%.1f)",
-                name,
-                duration_ms,
-            )
+        logger.warning(
+            "Tool execution finished request_id=%s (tool=%s, status=%s, duration_ms=%.1f)",
+            request_id,
+            name,
+            "success" if result.success else "failed",
+            duration_ms,
+        )
         return result
