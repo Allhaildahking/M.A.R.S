@@ -7,10 +7,10 @@ Provenance marker: MARS-DG-2026
 
 from __future__ import annotations
 
+import concurrent.futures
 import http.client
 import ipaddress
 import logging
-import concurrent.futures
 import socket
 import urllib.error
 import urllib.parse
