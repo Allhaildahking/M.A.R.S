@@ -29,7 +29,10 @@ logger = logging.getLogger(__name__)
 
 def _redact_search_error(message: str, query: str) -> str:
     """Keep provider diagnostics useful without logging the user's search terms."""
-    redacted = message.replace(query, "[REDACTED]")
+    redacted = message
+    for variant in {query, urllib.parse.quote(query), urllib.parse.quote_plus(query)}:
+        if variant:
+            redacted = redacted.replace(variant, "[REDACTED]")
     return re.sub(
         r"(https?://[^\s?#]+)\?[^\s)#]*",
         r"\1?[REDACTED]",
@@ -400,10 +403,18 @@ class WebSearchTool:
             try:
                 return self._searcher(query.strip(), limit)
             except Exception as provider_error:
+                redacted_message = _redact_search_error(
+                    str(provider_error), query.strip()
+                )
                 logger.warning(
                     "DDGS search raised exception (exception_type=%s, message=%s)",
                     type(provider_error).__name__,
-                    _redact_search_error(str(provider_error), query.strip()),
+                    redacted_message,
+                    exc_info=(
+                        type(provider_error),
+                        RuntimeError(redacted_message),
+                        provider_error.__traceback__,
+                    ),
                 )
                 raise
 
@@ -456,12 +467,18 @@ class WebSearchTool:
             _SEARCH_CIRCUIT_BREAKER.record_failure(is_probe=is_probe)
             errno = getattr(error, "errno", None)
             status_code = getattr(error, "status_code", None)
+            redacted_message = _redact_search_error(str(error), query.strip())
             logger.warning(
                 "Web search failed (exception_type=%s, message=%s, errno=%s, status_code=%s)",
                 type(error).__name__,
-                _redact_search_error(str(error), query.strip()),
+                redacted_message,
                 errno if isinstance(errno, int) else None,
                 status_code if isinstance(status_code, int) else None,
+                exc_info=(
+                    type(error),
+                    RuntimeError(redacted_message),
+                    error.__traceback__,
+                ),
             )
             return ToolResult(
                 success=False,
