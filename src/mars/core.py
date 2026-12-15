@@ -198,16 +198,21 @@ class Mars:
                     allow_fallback=not final_attempt,
                 )
             except Exception:
-                if final_attempt or time.perf_counter() >= deadline:
-                    if not final_attempt:
-                        messages.append(Message(
-                            role="system",
-                            content=(
-                                "The request budget has expired. Do not call tools. "
-                                "Give the best concise answer using only information "
-                                "already available and state what could not be verified."
-                            ),
-                        ))
+                if final_attempt:
+                    response_text = "I couldn't get live results in time."
+                    if conversation is not None:
+                        conversation.add(Message(role="user", content=message))
+                        conversation.add(Message(role="assistant", content=response_text))
+                    return response_text
+                if time.perf_counter() >= deadline:
+                    messages.append(Message(
+                        role="system",
+                        content=(
+                            "The request budget has expired. Do not call tools. "
+                            "Give the best concise answer using only information "
+                            "already available and state what could not be verified."
+                        ),
+                    ))
                     final_started = time.perf_counter()
                     try:
                         final_turn = self._generate_turn_with_limits(
