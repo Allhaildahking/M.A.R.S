@@ -280,6 +280,11 @@ class GeminiProvider:
         self,
         messages: list[Message],
         tool_specs: list[dict[str, object]],
+        *,
+        timeout_seconds: float = 15.0,
+        deadline: float | None = None,
+        request_id: str = "no-conv",
+        allow_fallback: bool = True,
     ) -> ModelTurn:
         tool_instructions = (
             "You are MARS. Follow the system identity and attribution instructions exactly: "
