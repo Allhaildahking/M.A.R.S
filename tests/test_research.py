@@ -70,6 +70,23 @@ def test_search_errors_redact_raw_and_encoded_queries_from_tracebacks(caplog) ->
     assert all(variant not in caplog.text for variant in encoded_forms)
     assert all(variant not in (result.error or "") for variant in encoded_forms)
 
+
+def test_search_error_redacts_query_from_chained_exception_context(caplog) -> None:
+    private_query = "private query with spaces"
+
+    def fail(query: str, limit: int) -> list[dict[str, str]]:
+        wrapped = RuntimeError("provider wrapper failed")
+        wrapped.__context__ = ValueError(f"provider context included {query}")
+        raise wrapped
+
+    result = WebSearchTool(searcher=fail).execute({"query": private_query})
+
+    assert not result.success
+    assert "RuntimeError" in caplog.text
+    assert "ValueError" in caplog.text
+    assert "provider wrapper failed" in caplog.text
+    assert private_query not in caplog.text
+
 def test_fetch_tool_returns_page_content() -> None:
     expected = {
         "title": "Example",
