@@ -397,6 +397,37 @@ def test_expired_request_budget_disables_tools_and_requests_final_answer(monkeyp
     assert "budget has expired" in provider.seen_messages[0][-1].content
     assert provider.seen_messages[0] is not None
 
+def test_every_model_request_includes_current_lagos_datetime() -> None:
+    class CapturingProvider:
+        def __init__(self) -> None:
+            self.messages = []
+
+        def generate(self, messages):
+            return "unused"
+
+        def generate_turn(self, messages, tool_specs, **kwargs):
+            self.messages.append(messages)
+            return ModelTurn(text="Clock received.")
+
+    provider = CapturingProvider()
+    answer = Mars(provider).respond("What time is it?")
+
+    assert answer == "Clock received."
+    system_messages = [item.content for item in provider.messages[0] if item.role == "system"]
+    clock_instruction = next(
+        item for item in system_messages if item.startswith("Current date and time:")
+    )
+    assert "(Africa/Lagos, UTC+01:00)" in clock_instruction
+    timestamp = clock_instruction.split("Current date and time: ", 1)[1].split(" ", 1)[0]
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    parsed = datetime.fromisoformat(timestamp)
+    assert parsed.tzinfo is not None
+    assert parsed.utcoffset().total_seconds() == 3600
+    assert parsed.tzinfo == ZoneInfo("Africa/Lagos")
+
+
 class LimitAwareProvider:
     def __init__(self, *, fail: bool = False) -> None:
         self.fail = fail
