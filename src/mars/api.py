@@ -11,6 +11,7 @@ import logging
 import secrets
 import time
 from typing import Literal
+from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
@@ -18,7 +19,7 @@ from pydantic import BaseModel, Field, field_validator
 from .config import settings
 from .conversation import SQLiteConversationStore
 from .core import Mars, Message
-from .providers import GeminiProvider
+from .providers import GeminiProvider, GeminiProviderError
 from .session_security import ChatRateLimiter, scoped_conversation_id, verify_session_token
 from .tools import (
     ToolPermission,
@@ -172,7 +173,9 @@ def create_app(
             "trade-offs when useful. Be explicit about what was verified versus inferred. Do not "
             "claim to expose live tool traces or logs unless they are actually provided."
         )
+        request_id = uuid4().hex[:8]
         request_started = time.perf_counter()
+        error_type = "none"
         engine_started = request_started
         try:
             engine = get_engine()
@@ -186,26 +189,42 @@ def create_app(
             answer = engine.respond(
                 payload.message,
                 conversation_id=scoped_id,
+                request_id=request_id,
                 allowed_permissions={ToolPermission.READ},
                 extra_system_instructions=mode_instruction,
             )
             generation_ms = (time.perf_counter() - generation_started) * 1000
             logger.warning(
-                "MARS chat timing request_id=%s "
-                "engine_ready_ms=%.1f generation_ms=%.1f total_ms=%.1f provider=gemini",
-                scoped_id[:8],
+                "MARS chat generation request_id=%s "
+                "engine_ready_ms=%.1f generation_ms=%.1f provider=gemini",
+                request_id,
                 engine_ready_ms,
                 generation_ms,
-                (time.perf_counter() - request_started) * 1000,
             )
-        except HTTPException:
+        except HTTPException as exc:
+            error_type = type(exc).__name__
             raise
+        except GeminiProviderError as exc:
+            error_type = type(exc).__name__
+            logger.exception("MARS Gemini provider failed request_id=%s", request_id)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="M.A.R.S. is busy right now. Please try again.",
+            ) from exc
         except Exception as exc:
-            logger.exception("MARS chat request failed (mode=%s)", payload.mode)
+            error_type = type(exc).__name__
+            logger.exception("MARS chat request failed request_id=%s mode=%s", request_id, payload.mode)
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="MARS could not complete the request. Check server logs.",
             ) from exc
+        finally:
+            logger.warning(
+                "MARS chat completed request_id=%s duration_ms=%.1f error_type=%s",
+                request_id,
+                (time.perf_counter() - request_started) * 1000,
+                error_type,
+            )
         return ChatResponse(answer=answer, conversation_id=public_conversation_id)
 
     app.include_router(build_voice_router(get_engine))
