@@ -73,7 +73,10 @@ class GeminiProvider:
         )
         self.client = client or genai.Client(
             api_key=api_key or settings.gemini_api_key,
-            http_options=types.HttpOptions(timeout=15_000),
+            http_options=types.HttpOptions(
+                timeout=15_000,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
         )
 
     @staticmethod
