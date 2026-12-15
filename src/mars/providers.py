@@ -16,7 +16,7 @@ from google.genai import errors as genai_errors
 from google.genai import types
 
 from .config import settings
-from .core import Message, ModelProviderError
+from .core import MIN_GEMINI_TIMEOUT_SECONDS, Message, ModelProviderError
 from .tools import ModelTurn, ToolCall
 
 logger = logging.getLogger(__name__)
@@ -173,7 +173,10 @@ class GeminiProvider:
             if deadline is not None
             else timeout_seconds
         )
-        primary_timeout = min(8.0, timeout_seconds, remaining)
+        primary_timeout = max(
+            MIN_GEMINI_TIMEOUT_SECONDS,
+            min(10.0, timeout_seconds, remaining),
+        )
         primary_started = time.perf_counter()
         try:
             primary_config = config.model_copy(
@@ -228,7 +231,7 @@ class GeminiProvider:
                 if deadline is not None
                 else timeout_seconds - (time.perf_counter() - primary_started)
             )
-            if fallback_remaining < 3.0:
+            if fallback_remaining < MIN_GEMINI_TIMEOUT_SECONDS:
                 logger.warning(
                     "Gemini fallback skipped request_id=%s remaining_budget_s=%.2f",
                     request_id,
@@ -238,7 +241,10 @@ class GeminiProvider:
                     "Gemini fallback skipped because the request budget is nearly exhausted."
                 ) from exc
 
-            fallback_timeout = min(12.0, fallback_remaining)
+            fallback_timeout = max(
+                MIN_GEMINI_TIMEOUT_SECONDS,
+                min(12.0, fallback_remaining),
+            )
             failure_kind = "timeout" if is_timeout else f"HTTP {status_code}"
             logger.warning(
                 "Gemini primary model %s returned %s; retrying once with fallback model %s "
