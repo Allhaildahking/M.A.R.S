@@ -137,6 +137,23 @@ test("voice dialog receives keyboard focus and closes with Escape", async ({ pag
   await expect(page.getByRole("dialog", { name: "Talk to M.A.R.S." })).toHaveCount(0);
 });
 
+test("keeps keyboard focus inside the active voice dialog", async ({ page }) => {
+  await page.route("**/api/voice/health", (route) =>
+    route.fulfill({
+      json: { ready: true, phone_number: "+14155550123" },
+    }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Call" }).click();
+  const close = page.getByRole("button", { name: "Close voice details" });
+  const call = page.getByRole("link", { name: "Call M.A.R.S." });
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(call).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+});
+
 test("explains missing phone configuration without showing a fake call link", async ({ page }) => {
   await page.route("**/api/voice/health", (route) =>
     route.fulfill({
