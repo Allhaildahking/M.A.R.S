@@ -100,6 +100,18 @@ type VoiceDialogProps = {
 };
 
 function VoiceDialog({ open, onClose, status }: VoiceDialogProps) {
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    closeButtonRef.current?.focus();
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
   const ready = Boolean(status?.ready && status.phone_number);
 
@@ -113,6 +125,7 @@ function VoiceDialog({ open, onClose, status }: VoiceDialogProps) {
         onClick={(event) => event.stopPropagation()}
       >
         <button
+          ref={closeButtonRef}
           className="voice-dialog-close"
           onClick={onClose}
           aria-label="Close voice details"
