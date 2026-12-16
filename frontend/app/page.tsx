@@ -97,14 +97,21 @@ type VoiceDialogProps = {
   open: boolean;
   onClose: () => void;
   status: VoiceStatus | null;
+  returnFocusRef: React.RefObject<HTMLButtonElement | null>;
 };
 
-function VoiceDialog({ open, onClose, status }: VoiceDialogProps) {
+function VoiceDialog({ open, onClose, status, returnFocusRef }: VoiceDialogProps) {
+  const wasOpenRef = useRef(false);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      if (wasOpenRef.current) returnFocusRef.current?.focus();
+      wasOpenRef.current = false;
+      return;
+    }
+    wasOpenRef.current = true;
     closeButtonRef.current?.focus();
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
@@ -130,7 +137,7 @@ function VoiceDialog({ open, onClose, status }: VoiceDialogProps) {
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose]);
+  }, [open, onClose, returnFocusRef]);
 
   if (!open) return null;
   const ready = Boolean(status?.ready && status.phone_number);
@@ -225,6 +232,7 @@ export default function HomePage() {
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus | null>(null);
   const [voicePanelOpen, setVoicePanelOpen] = useState(false);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const voiceTriggerRef = useRef<HTMLButtonElement>(null);
   const conversationRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const activeChatIdRef = useRef("");
@@ -435,7 +443,7 @@ export default function HomePage() {
         </div>
       </aside>
 
-      <VoiceDialog open={voicePanelOpen} onClose={() => setVoicePanelOpen(false)} status={voiceStatus} />
+      <VoiceDialog open={voicePanelOpen} onClose={() => setVoicePanelOpen(false)} status={voiceStatus} returnFocusRef={voiceTriggerRef} />
       <section className="chat-area">
         <header className="topbar">
           <div className="mobile-brand">
@@ -444,6 +452,7 @@ export default function HomePage() {
           </div>
           <div className="topbar-actions">
             <button
+              ref={voiceTriggerRef}
               className={voiceStatus?.ready && voiceStatus.phone_number ? "call-button ready" : "call-button"}
               onClick={() => setVoicePanelOpen(true)}
               aria-haspopup="dialog"
