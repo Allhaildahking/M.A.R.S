@@ -124,6 +124,19 @@ test("shows the real phone-call action only when voice is configured", async ({ 
 });
 
 
+test("voice dialog receives keyboard focus and closes with Escape", async ({ page }) => {
+  await page.route("**/api/voice/health", (route) =>
+    route.fulfill({ json: { ready: false, phone_number: null } }),
+  );
+  await page.goto("/");
+  const callButton = page.getByRole("button", { name: "Call" });
+  await callButton.click();
+  const closeButton = page.getByRole("button", { name: "Close voice details" });
+  await expect(closeButton).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Talk to M.A.R.S." })).toHaveCount(0);
+});
+
 test("explains missing phone configuration without showing a fake call link", async ({ page }) => {
   await page.route("**/api/voice/health", (route) =>
     route.fulfill({
