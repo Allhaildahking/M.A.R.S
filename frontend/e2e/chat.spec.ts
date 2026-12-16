@@ -135,6 +135,7 @@ test("voice dialog receives keyboard focus and closes with Escape", async ({ pag
   await expect(closeButton).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: "Talk to M.A.R.S." })).toHaveCount(0);
+  await expect(callButton).toBeFocused();
 });
 
 test("keeps keyboard focus inside the active voice dialog", async ({ page }) => {
