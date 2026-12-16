@@ -97,7 +97,7 @@ type VoiceDialogProps = {
   open: boolean;
   onClose: () => void;
   status: VoiceStatus | null;
-  returnFocusRef: React.RefObject<HTMLButtonElement | null>;
+  returnFocusRef: { current: HTMLButtonElement | null };
 };
 
 function VoiceDialog({ open, onClose, status, returnFocusRef }: VoiceDialogProps) {
