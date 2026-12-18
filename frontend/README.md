@@ -30,7 +30,8 @@ Open http://localhost:3000.
 
 Configure the Next.js server with:
 
-- `MARS_API_URL` or `MARS_BACKEND_INTERNAL_URL`: the backend base URL.
+- `MARS_API_URL`: the preferred backend base URL (Render in the hosted deployment). `MARS_BACKEND_INTERNAL_URL` is only a fallback when `MARS_API_URL` is not set.
+- `MARS_SESSION_SECRET`: the same random signing secret configured on the backend, at least 32 characters.
 - `MARS_API_TOKEN`: the server-side bearer token for the M.A.R.S. API.
 
 Never expose `MARS_API_TOKEN` through a `NEXT_PUBLIC_*` variable or browser code.
