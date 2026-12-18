@@ -323,6 +323,7 @@ export default function HomePage() {
       const transcript = finalTranscriptRef.current.trim();
       setVoiceTranscript("");
       if (shouldSubmitVoiceRef.current && transcript) void sendPrompt(undefined, transcript);
+      else if (shouldSubmitVoiceRef.current) setVoiceError("I didn't catch that. Try again or type your message.");
       shouldSubmitVoiceRef.current = false;
       recognitionRef.current = null;
     };
@@ -474,6 +475,7 @@ export default function HomePage() {
             </div>
           </form>
           {!voiceSupported && <p className="voice-support-note">Voice input works in supported Chrome or Edge browsers.</p>}
+          {voiceSupported && !speechSupported && <p className="voice-support-note">Spoken replies aren't supported in this browser.</p>}
           <p className="disclaimer">M.A.R.S. can make mistakes. Check important information.</p>
         </div>
       </section>
