@@ -69,6 +69,7 @@ export default function HomePage() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [apiStatus, setApiStatus] = useState<"checking" | "connected" | "disconnected">("checking");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [themeReady, setThemeReady] = useState(false);
   const [chatError, setChatError] = useState<ChatError | null>(null);
   const [retrySeconds, setRetrySeconds] = useState(0);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -97,9 +98,7 @@ export default function HomePage() {
         if (oldId && oldId.length <= 128) initial.id = oldId;
         restored = [initial]; selectedId = initial.id;
       }
-      const storedTheme = window.localStorage.getItem(THEME_KEY);
-      if (storedTheme === "light" || storedTheme === "dark") setTheme(storedTheme);
-    } catch {
+     } catch {
       restored = [makeChat()]; selectedId = restored[0].id;
     }
     if (!restored.some((chat) => chat.id === selectedId)) selectedId = restored[0].id;
@@ -108,9 +107,24 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
+    try {
+      const storedTheme = window.localStorage.getItem(THEME_KEY);
+      const initialTheme = storedTheme === "light" || storedTheme === "dark"
+        ? storedTheme
+        : document.documentElement.dataset.theme === "light" ? "light" : "dark";
+      document.documentElement.dataset.theme = initialTheme;
+      setTheme(initialTheme);
+    } catch {
+      document.documentElement.dataset.theme = "dark";
+    }
+    setThemeReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!themeReady) return;
     document.documentElement.dataset.theme = theme;
     try { window.localStorage.setItem(THEME_KEY, theme); } catch { /* storage is optional */ }
-  }, [theme]);
+  }, [theme, themeReady]);
 
   useEffect(() => {
     if (!historyReady) return;
@@ -227,9 +241,16 @@ export default function HomePage() {
   }
 
   const recentChats = [...chats].sort((a, b) => b.updatedAt - a.updatedAt);
+  const modeDescription = mode === "standard"
+    ? "Clear, approachable answers with useful context."
+    : "Technical depth for code, architecture, debugging and trade-offs.";
+  const modeSuggestions = mode === "standard" ? suggestions : [
+    "Help me debug an error", "Review a software architecture",
+    "Explain a technical concept", "Compare implementation approaches",
+  ];
 
   return (
-    <main className="mars-app">
+    <main className="mars-app" data-theme={theme} data-mode={mode}>
       {historyOpen && <button className="sidebar-scrim" aria-label="Close history" onClick={() => setHistoryOpen(false)} />}
       <aside className={historyOpen ? "sidebar mobile-open" : "sidebar"}>
         <button className="brand" onClick={newChat} aria-label="M.A.R.S. new chat">
@@ -261,13 +282,21 @@ export default function HomePage() {
           </div>
           <div className="topbar-actions">
             <button className="top-new-chat" onClick={newChat}><span aria-hidden="true">＋</span><span>New chat</span></button>
-            <div className="mode-picker" aria-label="Choose mode">
+            <div className="mode-picker" role="group" aria-label="Choose response mode">
               <button className={mode === "standard" ? "mode-option selected" : "mode-option"} aria-pressed={mode === "standard"} onClick={() => setMode("standard")}>Standard</button>
               <button className={mode === "dev" ? "mode-option selected" : "mode-option"} aria-pressed={mode === "dev"} onClick={() => setMode("dev")}>Dev</button>
             </div>
-            <button className="theme-toggle" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"} title="Change appearance"><span aria-hidden="true">{theme === "dark" ? "☼" : "◐"}</span></button>
+            <button className="theme-toggle" onClick={() => {
+              const next = theme === "dark" ? "light" : "dark";
+              document.documentElement.dataset.theme = next;
+              setTheme(next);
+            }} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"} title="Change appearance"><span aria-hidden="true">{theme === "dark" ? "☼" : "◐"}</span></button>
           </div>
         </header>
+        <div className={`mode-context ${mode}`} aria-live="polite">
+          <span className="mode-context-label">{mode === "standard" ? "STANDARD MODE" : "DEV MODE"}</span>
+          <span>{modeDescription}</span>
+        </div>
 
         <div ref={conversationRef} className={messages.length ? "conversation has-messages" : "conversation"} onScroll={(event) => {
           const element = event.currentTarget;
@@ -276,10 +305,12 @@ export default function HomePage() {
           {messages.length === 0 ? (
             <div className="welcome">
               <div className="welcome-mark">M</div>
-              <p className="eyebrow">YOUR THINKING SPACE</p>
-              <h1>What’s on your mind?</h1>
-              <p>Ask a question, explore an idea, or work through something that matters.</p>
-              <div className="suggestions">{suggestions.map((item) => <button key={item} onClick={() => sendPrompt(undefined, item)}>{item}<span aria-hidden="true">↗</span></button>)}</div>
+              <p className="eyebrow">{mode === "standard" ? "YOUR THINKING SPACE" : "TECHNICAL WORKSPACE"}</p>
+              <h1>{mode === "standard" ? "What’s on your mind?" : "What are you building?"}</h1>
+              <p>{mode === "standard"
+                ? "Ask a question, explore an idea, or work through something that matters."
+                : "Bring a bug, code question or architecture decision. Get a more technical answer with implementation detail."}</p>
+              <div className="suggestions">{modeSuggestions.map((item) => <button key={item} onClick={() => sendPrompt(undefined, item)}>{item}<span aria-hidden="true">↗</span></button>)}</div>
             </div>
           ) : (
             <div className="message-list">
@@ -311,10 +342,10 @@ export default function HomePage() {
             <textarea ref={composerRef} id="mars-composer" value={prompt} onChange={(event) => {
               setPrompt(event.target.value); event.currentTarget.style.height = "auto";
               event.currentTarget.style.height = Math.min(event.currentTarget.scrollHeight, 180) + "px";
-            }} placeholder="Message M.A.R.S." rows={1} onKeyDown={(event) => {
+            }} placeholder={mode === "standard" ? "Message M.A.R.S." : "Ask a technical question…"} rows={1} onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
             }} />
-            <div className="composer-footer"><span className="composer-hint">{mode === "standard" ? "Standard" : "Dev"} · Enter to send</span>
+            <div className="composer-footer"><span className="composer-hint">{mode === "standard" ? "Standard · clear answers" : "Dev · technical depth"} · Enter to send</span>
               <button className="send-button" type="submit" aria-label="Send message" disabled={!prompt.trim() || sending || (chatError?.kind === "429" && retrySeconds > 0)}>{sending ? "…" : "↑"}</button>
             </div>
           </form>
