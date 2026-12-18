@@ -1,4 +1,4 @@
-import type { SVGProps } from "react";
+import type { ReactNode, SVGProps } from "react";
 
 export type IconName =
   | "plus" | "clock" | "trash" | "menu" | "sun" | "moon"
@@ -7,7 +7,7 @@ export type IconName =
 
 type Props = SVGProps<SVGSVGElement> & { name: IconName };
 
-const artwork: Record<IconName, React.ReactNode> = {
+const artwork: Record<IconName, ReactNode> = {
   plus: <path d="M12 5v14M5 12h14" />,
   clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3.5 2" /></>,
   trash: <><path d="M4 7h16M9 7V4.5h6V7M7 7l.8 13h8.4L17 7M10 11v5M14 11v5" /></>,
