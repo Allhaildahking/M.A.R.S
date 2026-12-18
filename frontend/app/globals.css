@@ -27,7 +27,17 @@
   --radius-md: 10px;
   --radius-lg: 15px;
   --radius-xl: 20px;
-  --shadow-panel: 0 14px 42px rgb(0 0 0 / 18%);
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --elevation-1: 0 1px 2px rgb(0 0 0 / 10%);
+  --elevation-2: 0 14px 42px rgb(0 0 0 / 18%);
+  --shadow-panel: var(--elevation-2);
   --ease: 160ms ease;
 }
 
@@ -48,7 +58,9 @@
   --danger: #a94d55;
   --danger-bg: #fff0f0;
   --success: #39865a;
-  --shadow-panel: 0 14px 42px rgb(31 41 55 / 8%);
+  --elevation-1: 0 1px 2px rgb(31 41 55 / 6%);
+  --elevation-2: 0 14px 42px rgb(31 41 55 / 8%);
+  --shadow-panel: var(--elevation-2);
 }
 
 * { box-sizing: border-box; }
