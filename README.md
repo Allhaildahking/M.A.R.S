@@ -363,8 +363,9 @@ The repository includes a multi-service Vercel configuration:
 
 - `frontend`: Next.js dashboard.
 - `app`: Python FastAPI service, entered through `api/index.py`.
-- `/api/chat` routes to the Next.js server proxy, which adds the bearer token and forwards to the FastAPI service's `/v1/chat` endpoint.
-- Other `/api/*` routes, including `/api/health`, route to FastAPI; all other paths route to the dashboard.
+- `/api/chat` routes to the Next.js server proxy, which adds the bearer token and forwards to the configured backend's `/v1/chat` endpoint.
+- `/api/status` routes to the Next.js frontend and checks the configured backend's `/health` endpoint without exposing credentials.
+- Other `/api/*` routes, including `/api/health`, route to the Vercel FastAPI service; all other paths route to the dashboard.
 
 ### Vercel setup
 
@@ -373,11 +374,11 @@ The repository includes a multi-service Vercel configuration:
 3. Keep the repository root as the project root so Vercel can read the root `vercel.json` and `requirements.txt`.
 4. Add `MARS_MODEL_API_KEY` as a server-side environment variable on the API service. The default configuration uses Groq; set `MARS_MODEL_PROVIDER`, `MARS_MODEL_BASE_URL`, and `MARS_MODEL_NAME` for the selected compatible host. Never add provider keys to a `NEXT_PUBLIC_*` variable or commit them to Git.
 5. Add the same strong, private `MARS_API_TOKEN` to both the API service and the frontend service's server-side environment.
-6. Set `MARS_API_URL` on the frontend service to the direct URL of the FastAPI service, not the public frontend URL.
-7. Deploy, then check `/api/health` on the public deployment URL and send a test message through the dashboard.
+6. Set `MARS_API_URL` on the frontend service to the direct URL of the intended backend service (Render in the hosted deployment), not the public frontend URL. The chat proxy prefers `MARS_API_URL` over the optional Vercel service-binding fallback.
+7. Deploy, then check `/api/status` on the public deployment URL to verify that the configured backend is reachable, and send a test message through the dashboard.
 
-The health endpoint confirms that the API service starts. It does not verify that hosted model credentials, provider selection, or quota work. The model provider is created lazily when the first chat request arrives; without valid provider credentials, chat will fail.
+The Vercel `/api/health` endpoint confirms that the Vercel FastAPI service starts. The frontend `/api/status` endpoint checks the backend selected by `MARS_API_URL` (Render in the hosted deployment). Neither endpoint verifies that hosted model credentials, provider selection, or quota work. The model provider is created lazily when the first chat request arrives; without valid provider credentials, chat will fail.
 
-The dashboard's server route proxies chat requests to the FastAPI service and keeps the bearer token out of browser code. Configure `MARS_API_URL` to the direct backend service URL and `MARS_API_TOKEN` as server-side environment variables for the frontend service. The backend must have the same token configured. Do not point `MARS_API_URL` at the public frontend URL, which can create a proxy loop. The Vercel rewrite routes public `/api/chat` through the frontend proxy and other `/api/*` endpoints, including `/api/health`, to FastAPI. The proxy uses the versioned `/v1/chat` route on the backend service.
+The dashboard's server route proxies chat requests to the FastAPI service and keeps the bearer token out of browser code. Configure `MARS_API_URL` to the direct backend service URL and `MARS_API_TOKEN` as server-side environment variables for the frontend service. The backend must have the same token configured. Do not point `MARS_API_URL` at the public frontend URL, which can create a proxy loop. The Vercel rewrite routes public `/api/chat` and `/api/status` through the frontend service; other `/api/*` endpoints, including `/api/health`, route to the Vercel FastAPI service. The chat proxy uses the versioned `/v1/chat` route on the direct backend URL configured in `MARS_API_URL`.
 
 Vercel Services availability and configuration can change; see the [official Vercel Services guide](https://vercel.com/kb/guide/vercel-services).
