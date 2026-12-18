@@ -7,6 +7,20 @@ type Mode = "standard" | "dev";
 type Message = { role: "user" | "assistant"; content: string };
 type ChatEntry = { id: string; title: string; messages: Message[]; updatedAt: number };
 type ChatError = { kind: "503" | "429" | "network" | "other"; message: string; retryAt?: number; prompt: string };
+type RecognitionResult = { isFinal: boolean; 0: { transcript: string } };
+type RecognitionEvent = { resultIndex: number; results: ArrayLike<RecognitionResult> };
+type RecognitionErrorEvent = { error: string };
+type Recognition = {
+  lang: string; interimResults: boolean; continuous: boolean;
+  onresult: ((event: RecognitionEvent) => void) | null;
+  onerror: ((event: RecognitionErrorEvent) => void) | null;
+  onend: (() => void) | null;
+  start(): void; stop(): void; abort(): void;
+};
+type RecognitionWindow = Window & {
+  SpeechRecognition?: new () => Recognition;
+  webkitSpeechRecognition?: new () => Recognition;
+};
 
 const CHATS_STORAGE_KEY = "mars.chats.v2";
 const CURRENT_CHAT_KEY = "mars.currentChatId.v2";
@@ -72,6 +86,16 @@ export default function HomePage() {
   const [themeReady, setThemeReady] = useState(false);
   const [chatError, setChatError] = useState<ChatError | null>(null);
   const [retrySeconds, setRetrySeconds] = useState(0);
+  const [voiceSupported, setVoiceSupported] = useState(false);
+  const [speechSupported, setSpeechSupported] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [voiceReplies, setVoiceReplies] = useState(false);
+  const [voiceTranscript, setVoiceTranscript] = useState("");
+  const [voiceError, setVoiceError] = useState("");
+  const [speaking, setSpeaking] = useState(false);
+  const recognitionRef = useRef<Recognition | null>(null);
+  const finalTranscriptRef = useRef("");
+  const shouldSubmitVoiceRef = useRef(false);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const conversationRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
@@ -165,16 +189,26 @@ export default function HomePage() {
     return () => window.clearInterval(timer);
   }, [chatError]);
 
+  useEffect(() => {
+    const voiceWindow = window as RecognitionWindow;
+    setVoiceSupported(Boolean(voiceWindow.SpeechRecognition || voiceWindow.webkitSpeechRecognition));
+    setSpeechSupported("speechSynthesis" in window && typeof window.SpeechSynthesisUtterance !== "undefined");
+    return () => {
+      recognitionRef.current?.abort();
+      window.speechSynthesis?.cancel();
+    };
+  }, []);
+
   function newChat() {
     const next = makeChat();
     setChats((current) => [next, ...current].slice(0, 100));
-    setCurrentChatId(next.id); setMessages([]); setPrompt(""); setChatError(null);
+    setCurrentChatId(next.id); setMessages([]); setPrompt(""); setChatError(null); setVoiceError("");
     setHistoryOpen(false); stickToBottom.current = true;
     window.localStorage.setItem(CURRENT_CHAT_KEY, next.id);
     requestAnimationFrame(() => composerRef.current?.focus());
   }
   function openChat(chat: ChatEntry) {
-    setCurrentChatId(chat.id); setMessages(chat.messages); setPrompt(""); setChatError(null);
+    setCurrentChatId(chat.id); setMessages(chat.messages); setPrompt(""); setChatError(null); setVoiceError("");
     setHistoryOpen(false); stickToBottom.current = true;
     window.localStorage.setItem(CURRENT_CHAT_KEY, chat.id);
   }
@@ -204,7 +238,7 @@ export default function HomePage() {
       .filter((item) => { if (selectedHistory.has(item)) return false; selectedHistory.add(item); return true; })
       .map((item) => ({ ...item, content: item.content.slice(-12000) })));
     stickToBottom.current = true;
-    setPrompt(""); setChatError(null);
+    setPrompt(""); setChatError(null); setVoiceError("");
     if (!retrying) appendToChat(requestChatId, { role: "user", content: value });
     setSending(true);
     if (composerRef.current) composerRef.current.style.height = "auto";
@@ -233,11 +267,88 @@ export default function HomePage() {
         return;
       }
       appendToChat(requestChatId, { role: "assistant", content: payload.answer });
+      if (voiceReplies && activeChatIdRef.current === requestChatId && speechSupported && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        const utterance = new window.SpeechSynthesisUtterance(payload.answer);
+        utterance.rate = 1.02;
+        utterance.onstart = () => setSpeaking(true);
+        utterance.onend = () => setSpeaking(false);
+        utterance.onerror = () => setSpeaking(false);
+        window.speechSynthesis.speak(utterance);
+      }
       setApiStatus("connected");
     } catch {
       setChatError({ kind: "network", message: "Connection lost. Check your internet and try again.", prompt: value });
       setApiStatus("disconnected");
     } finally { setSending(false); }
+  }
+
+  function startListening() {
+    const voiceWindow = window as RecognitionWindow;
+    const Speech = voiceWindow.SpeechRecognition || voiceWindow.webkitSpeechRecognition;
+    if (!Speech) {
+      setVoiceError("Voice input isn't supported in this browser. Try Chrome or Edge, or type your message.");
+      return;
+    }
+    window.speechSynthesis?.cancel();
+    setSpeaking(false);
+    setVoiceError("");
+    finalTranscriptRef.current = "";
+    shouldSubmitVoiceRef.current = true;
+    const recognition = new Speech();
+    recognition.lang = "en-NG";
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    recognition.onresult = (event) => {
+      let interim = "";
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        const result = event.results[index];
+        if (result.isFinal) finalTranscriptRef.current += result[0].transcript + " ";
+        else interim += result[0].transcript;
+      }
+      setVoiceTranscript((finalTranscriptRef.current + interim).trim());
+    };
+    recognition.onerror = (event) => {
+      shouldSubmitVoiceRef.current = false;
+      setListening(false);
+      setVoiceTranscript("");
+      setVoiceError(event.error === "not-allowed"
+        ? "Microphone access was blocked. Allow microphone access and try again."
+        : "Voice recognition stopped. Please try again.");
+    };
+    recognition.onend = () => {
+      setListening(false);
+      const transcript = finalTranscriptRef.current.trim();
+      setVoiceTranscript("");
+      if (shouldSubmitVoiceRef.current && transcript) void sendPrompt(undefined, transcript);
+      shouldSubmitVoiceRef.current = false;
+      recognitionRef.current = null;
+    };
+    recognitionRef.current = recognition;
+    try {
+      recognition.start();
+      setListening(true);
+    } catch {
+      shouldSubmitVoiceRef.current = false;
+      recognitionRef.current = null;
+      setListening(false);
+      setVoiceError("The microphone couldn't start. Check browser permissions and try again.");
+    }
+  }
+
+  function stopListening() {
+    shouldSubmitVoiceRef.current = true;
+    recognitionRef.current?.stop();
+  }
+
+  function cancelVoice() {
+    shouldSubmitVoiceRef.current = false;
+    recognitionRef.current?.abort();
+    recognitionRef.current = null;
+    window.speechSynthesis?.cancel();
+    setListening(false);
+    setSpeaking(false);
+    setVoiceTranscript("");
   }
 
   const recentChats = [...chats].sort((a, b) => b.updatedAt - a.updatedAt);
@@ -345,8 +456,19 @@ export default function HomePage() {
             }} placeholder={mode === "standard" ? "Message M.A.R.S." : "Ask a technical question…"} rows={1} onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
             }} />
-            <div className="composer-footer"><span className="composer-hint">{mode === "standard" ? "Standard · clear answers" : "Dev · technical depth"} · Enter to send</span>
-              <button className="send-button" type="submit" aria-label="Send message" disabled={!prompt.trim() || sending || (chatError?.kind === "429" && retrySeconds > 0)}>{sending ? "…" : "↑"}</button>
+            {voiceTranscript && <p className="voice-transcript" aria-live="polite">{voiceTranscript}</p>}
+            {voiceError && <p className="voice-error" role="alert">{voiceError}</p>}
+            <div className="composer-footer">
+              <span className="composer-hint">{mode === "standard" ? "Standard · clear answers" : "Dev · technical depth"} · Enter to send</span>
+              <div className="composer-actions">
+                <button className={voiceReplies ? "voice-replies active" : "voice-replies"} type="button" aria-pressed={voiceReplies} disabled={!speechSupported} onClick={() => {
+                  if (voiceReplies) { window.speechSynthesis?.cancel(); setSpeaking(false); }
+                  setVoiceReplies(!voiceReplies);
+                }} title={voiceReplies ? "Turn spoken replies off" : "Read assistant replies aloud"}>{speaking ? "Ⅱ Speaking" : voiceReplies ? "◖ Read on" : "◖ Read"}</button>
+                <button className={listening ? "voice-input active" : "voice-input"} type="button" aria-label={listening ? "Finish voice input" : "Start voice input"} title={voiceSupported ? "Speak a message" : "Voice input works in supported Chrome or Edge browsers"} disabled={!voiceSupported || sending} onClick={() => listening ? stopListening() : startListening()}>{listening ? "■" : "⌁"}</button>
+                {listening && <button className="voice-cancel" type="button" onClick={cancelVoice} aria-label="Cancel voice input">×</button>}
+                <button className="send-button" type="submit" aria-label="Send message" disabled={!prompt.trim() || sending || (chatError?.kind === "429" && retrySeconds > 0)}>{sending ? "…" : "↑"}</button>
+              </div>
             </div>
           </form>
           <p className="disclaimer">M.A.R.S. can make mistakes. Check important information.</p>
