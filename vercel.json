@@ -8,15 +8,7 @@
     },
     "frontend": {
       "root": "frontend",
-      "framework": "nextjs",
-      "bindings": [
-        {
-          "type": "service",
-          "service": "app",
-          "format": "url",
-          "env": "MARS_BACKEND_INTERNAL_URL"
-        }
-      ]
+      "framework": "nextjs"
     }
   },
   "rewrites": [
