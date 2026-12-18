@@ -144,7 +144,7 @@ export default function HomePage() {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/health", { cache: "no-store" }).then((response) => {
+    fetch("/api/status", { cache: "no-store" }).then((response) => {
       if (!response.ok) throw new Error("API unavailable");
       return response.json();
     }).then((payload) => { if (active) setApiStatus(payload.status === "ok" ? "connected" : "disconnected"); })
