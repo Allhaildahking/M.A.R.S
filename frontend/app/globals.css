@@ -135,7 +135,6 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
 .composer textarea::placeholder { color: var(--subtle); }
 .composer-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
 
-.composer-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
 .voice-replies, .voice-input, .voice-cancel { display: inline-flex; min-height: 36px; align-items: center; justify-content: center; gap: 5px; padding: 0 9px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--muted); font-size: 10px; white-space: nowrap; transition: background var(--ease), border-color var(--ease), color var(--ease); }
 .voice-replies:hover, .voice-input:hover, .voice-cancel:hover { background: var(--surface-hover); color: var(--text); }
@@ -146,7 +145,7 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
 .voice-transcript { margin: 8px 2px 0; color: var(--muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 .voice-error { margin: 8px 2px 0; color: var(--danger); font-size: 11px; line-height: 1.5; }
 .voice-support-note { margin: 7px 0 0; color: var(--subtle); font-size: 10px; text-align: center; }
-.composer-hint { color: var(--subtle); font-size: 10px; }
+.composer-hint { min-width: 0; overflow: hidden; color: var(--subtle); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .send-button { display: grid; width: 36px; height: 36px; place-items: center; border: 0; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-size: 21px; line-height: 1; transition: transform var(--ease), opacity var(--ease); }
 .send-button:not(:disabled):hover { transform: translateY(-1px); }
 .disclaimer { margin: 9px 0 0; color: var(--subtle); text-align: center; font-size: 10px; }
