@@ -217,6 +217,7 @@ export default function HomePage() {
   function deleteChat(chatId: string) {
     const remaining = chats.filter((chat) => chat.id !== chatId);
     if (chatId === currentChatId) {
+      cancelVoice();
       const next = remaining[0] || makeChat();
       setChats(remaining.length ? remaining : [next]); setCurrentChatId(next.id); setMessages(next.messages);
       setChatError(null); window.localStorage.setItem(CURRENT_CHAT_KEY, next.id);
