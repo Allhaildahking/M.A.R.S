@@ -19,6 +19,7 @@ export default defineConfig({
     env: {
       MARS_API_URL: "https://api.example.test",
       MARS_API_TOKEN: "playwright-test-token",
+      MARS_SESSION_SECRET: "playwright-test-session-secret-0123456789abcdef0123456789abcdef",
     },
   },
 });
