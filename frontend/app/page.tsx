@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import MarkdownText from "../components/markdown-text";
+import Icon from "../components/icon";
 
 type Mode = "standard" | "dev";
 type Message = { role: "user" | "assistant"; content: string };
@@ -378,15 +379,15 @@ export default function HomePage() {
         <button className="brand" onClick={newChat} aria-label="M.A.R.S. new chat">
           <span className="brand-mark">M</span><span>M.A.R.S.</span>
         </button>
-        <button className="new-chat" onClick={newChat}><span aria-hidden="true">＋</span> New chat</button>
+        <button className="new-chat" onClick={newChat}><span aria-hidden="true"><Icon name="plus" /></span> New chat</button>
         <div className="sidebar-section-head"><div className="sidebar-label">YOUR CHATS</div><span className="history-count">{chats.length}</span></div>
         <div className="history-list">
           {recentChats.length ? recentChats.map((chat) => (
             <div className={chat.id === currentChatId ? "history-item active" : "history-item"} key={chat.id}>
               <button className="history-open" onClick={() => openChat(chat)} title={chat.title}>
-                <span className="history-icon" aria-hidden="true">◷</span><span className="history-title">{chat.title}</span>
+                <span className="history-icon"><Icon name="clock" /></span><span className="history-title">{chat.title}</span>
               </button>
-              <button className="history-delete" onClick={() => deleteChat(chat.id)} aria-label={"Delete " + chat.title} title="Delete chat">×</button>
+              <button className="history-delete" onClick={() => deleteChat(chat.id)} aria-label={"Delete " + chat.title} title="Delete chat"><Icon name="trash" /></button>
             </div>
           )) : <p className="sidebar-empty">Your conversations will appear here.</p>}
         </div>
@@ -399,11 +400,11 @@ export default function HomePage() {
       <section className="chat-area">
         <header className="topbar">
           <div className="mobile-brand">
-            <button className="history-toggle" onClick={() => setHistoryOpen(true)} aria-label="Open chat history">☰</button>
+            <button className="history-toggle" onClick={() => setHistoryOpen(true)} aria-label="Open chat history"><Icon name="menu" /></button>
             <span className="brand-mark">M</span><span>M.A.R.S.</span>
           </div>
           <div className="topbar-actions">
-            <button className="top-new-chat" onClick={newChat}><span aria-hidden="true">＋</span><span>New chat</span></button>
+            <button className="top-new-chat" onClick={newChat}><span aria-hidden="true"><Icon name="plus" /></span><span>New chat</span></button>
             <div className="mode-picker" role="group" aria-label="Choose response mode">
               <button className={mode === "standard" ? "mode-option selected" : "mode-option"} aria-pressed={mode === "standard"} onClick={() => setMode("standard")}>Standard</button>
               <button className={mode === "dev" ? "mode-option selected" : "mode-option"} aria-pressed={mode === "dev"} onClick={() => setMode("dev")}>Dev</button>
@@ -412,7 +413,7 @@ export default function HomePage() {
               const next = theme === "dark" ? "light" : "dark";
               document.documentElement.dataset.theme = next;
               setTheme(next);
-            }} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"} title="Change appearance"><span aria-hidden="true">{theme === "dark" ? "☼" : "◐"}</span></button>
+            }} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"} title="Change appearance"><span aria-hidden="true"><Icon name={theme === "dark" ? "sun" : "moon"} /></span></button>
           </div>
         </header>
         <div className={`mode-context ${mode}`} aria-live="polite">
@@ -432,7 +433,7 @@ export default function HomePage() {
               <p>{mode === "standard"
                 ? "Ask a question, explore an idea, or work through something that matters."
                 : "Bring a bug, code question or architecture decision. Get a more technical answer with implementation detail."}</p>
-              <div className="suggestions">{modeSuggestions.map((item) => <button key={item} onClick={() => sendPrompt(undefined, item)}>{item}<span aria-hidden="true">↗</span></button>)}</div>
+              <div className="suggestions">{modeSuggestions.map((item) => <button key={item} onClick={() => sendPrompt(undefined, item)}>{item}<span aria-hidden="true"><Icon name="arrow-up-right" /></span></button>)}</div>
             </div>
           ) : (
             <div className="message-list">
@@ -475,10 +476,10 @@ export default function HomePage() {
                 <button className={voiceReplies ? "voice-replies active" : "voice-replies"} type="button" aria-label={voiceReplies ? "Disable spoken replies" : "Enable spoken replies"} aria-pressed={voiceReplies} disabled={!speechSupported} onClick={() => {
                   if (voiceReplies) { window.speechSynthesis?.cancel(); setSpeaking(false); }
                   setVoiceReplies(!voiceReplies);
-                }} title={voiceReplies ? "Turn spoken replies off" : "Read assistant replies aloud"}>{speaking ? "Ⅱ Speaking" : voiceReplies ? "◖ Read on" : "◖ Read"}</button>
-                <button className={listening ? "voice-input active" : "voice-input"} type="button" aria-label={listening ? "Finish voice input" : "Start voice input"} title={voiceSupported ? "Speak a message" : "Voice input works in supported Chrome or Edge browsers"} disabled={!voiceSupported || sending} onClick={() => listening ? stopListening() : startListening()}>{listening ? "■" : "⌁"}</button>
-                {listening && <button className="voice-cancel" type="button" onClick={cancelVoice} aria-label="Cancel voice input">×</button>}
-                <button className="send-button" type="submit" aria-label="Send message" disabled={!prompt.trim() || sending || (chatError?.kind === "429" && retrySeconds > 0)}>{sending ? "…" : "↑"}</button>
+                }} title={voiceReplies ? "Turn spoken replies off" : "Read assistant replies aloud"}><Icon name={speaking ? "pause" : "volume"} /><span>{speaking ? "Speaking" : voiceReplies ? "Read on" : "Read"}</span></button>
+                <button className={listening ? "voice-input active" : "voice-input"} type="button" aria-label={listening ? "Finish voice input" : "Start voice input"} title={voiceSupported ? "Speak a message" : "Voice input works in supported Chrome or Edge browsers"} disabled={!voiceSupported || sending} onClick={() => listening ? stopListening() : startListening()}><Icon name={listening ? "stop" : "mic"} /></button>
+                {listening && <button className="voice-cancel" type="button" onClick={cancelVoice} aria-label="Cancel voice input"><Icon name="x" /></button>}
+                <button className="send-button" type="submit" aria-label="Send message" disabled={!prompt.trim() || sending || (chatError?.kind === "429" && retrySeconds > 0)}>{sending ? <span className="send-loading">…</span> : <Icon name="arrow-up" />}</button>
               </div>
             </div>
           </form>
