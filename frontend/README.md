@@ -10,7 +10,7 @@ A responsive chat workspace for M.A.R.S. (Multifunctional Autonomous Reasoning S
 - Persistent light/dark themes applied before first paint.
 - Browser voice input and optional spoken replies in the same conversation, where the browser supports the Web Speech APIs.
 - Visible thinking, rate-limit, service-busy, and retry states.
-- Backend status checks against the configured API service; this confirms API reachability, not model-provider readiness.
+- Backend status checks against the configured API service; on Render free tier, the first check may wait for a sleeping service to wake. This confirms API reachability, not model-provider readiness.
 - The browser never receives the backend bearer token; the server route attaches it when forwarding requests.
 
 Conversation transcripts are stored in the browser's local storage on the current device. They are not synchronized between devices. Clearing browser storage removes local transcripts.
