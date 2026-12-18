@@ -95,11 +95,21 @@ test("fits a 360px viewport and supports both themes", async ({ page }) => {
   await expect(root).toHaveAttribute("data-theme", "light");
   const light = await root.evaluate((element) => getComputedStyle(element).getPropertyValue("--bg").trim());
   expect(light).not.toBe(dark);
-  const dimensions = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    clientWidth: document.documentElement.clientWidth,
-  }));
+  const dimensions = await page.evaluate(() => {
+    const composer = document.querySelector(".composer");
+    const topbar = document.querySelector(".topbar");
+    return {
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+      composerScrollWidth: composer?.scrollWidth || 0,
+      composerClientWidth: composer?.clientWidth || 0,
+      topbarScrollWidth: topbar?.scrollWidth || 0,
+      topbarClientWidth: topbar?.clientWidth || 0,
+    };
+  });
   expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
+  expect(dimensions.composerScrollWidth).toBeLessThanOrEqual(dimensions.composerClientWidth);
+  expect(dimensions.topbarScrollWidth).toBeLessThanOrEqual(dimensions.topbarClientWidth);
   await page.getByRole("button", { name: "Switch to dark theme" }).click();
   await expect(root).toHaveAttribute("data-theme", "dark");
 });
