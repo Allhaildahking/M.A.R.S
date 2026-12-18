@@ -72,6 +72,16 @@ function retryDelay(value: string | null): number {
   const date = Date.parse(value);
   return Number.isFinite(date) ? Math.max(1, Math.min(3600, Math.ceil((date - Date.now()) / 1000))) : 30;
 }
+function toSpeechText(value: string): string {
+  return value
+    .replace(/```[\\s\\S]*?```/g, " Code block omitted. ")
+    .replace(/\\[([^\\]]+)\\]\\(https?:\\/\\/[^)]+\\)/g, "$1")
+    .replace(/`([^\`]+)`/g, "$1")
+    .replace(/(^|\\n)\\s{0,3}#{1,6}\\s/g, " ")
+    .replace(/[*_~>|]/g, " ")
+    .replace(/\\s+/g, " ")
+    .trim();
+}
 
 export default function HomePage() {
   const [mode, setMode] = useState<Mode>("standard");
@@ -241,6 +251,10 @@ export default function HomePage() {
       setListening(false);
       setVoiceTranscript("");
     }
+    if ("speechSynthesis" in window && window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+    }
     const requestChatId = currentChatId;
     const correctionPattern = /\b(?:no|actually|i meant|i said|i prefer|i want|keep it|please use|not (?:the|that|this|what)|that's wrong|you misunderstood|don't|do not|stop|instead|correction)\b/i;
     const olderCorrections = messages.filter((item) => item.role === "user" && correctionPattern.test(item.content)).slice(-8);
@@ -280,7 +294,8 @@ export default function HomePage() {
       appendToChat(requestChatId, { role: "assistant", content: payload.answer });
       if (voiceReplies && activeChatIdRef.current === requestChatId && speechSupported && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(payload.answer);
+        const utterance = new SpeechSynthesisUtterance(toSpeechText(payload.answer));
+        utterance.lang = navigator.language || "en-US";
         utterance.rate = 1.02;
         utterance.onstart = () => setSpeaking(true);
         utterance.onend = () => setSpeaking(false);
@@ -450,7 +465,7 @@ export default function HomePage() {
             </div>
           )}
           {chatError && (
-            <div className={`chat-error ${chatError.kind}`} role="alert" data-testid="chat-error">
+            <div className={`chat-error ${chatError.kind}`} data-kind={chatError.kind} role="alert" data-testid="chat-error">
               <div><strong>{chatError.kind === "503" ? "Service busy" : chatError.kind === "429" ? "Please slow down" : chatError.kind === "network" ? "Connection problem" : "Couldn't send message"}</strong><p>{chatError.message}</p>
                 {chatError.kind === "429" && retrySeconds > 0 && <p className="retry-countdown" data-testid="retry-countdown">Try again in {retrySeconds}s</p>}
               </div>
