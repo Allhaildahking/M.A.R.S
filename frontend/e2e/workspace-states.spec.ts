@@ -2,10 +2,12 @@ import { expect, test } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
-    window.localStorage.clear();
-    window.sessionStorage.clear();
+    if (!window.sessionStorage.getItem("mars-test-initialized")) {
+      window.localStorage.clear();
+      window.sessionStorage.setItem("mars-test-initialized", "1");
+    }
   });
-  await page.route("**/api/health", (route) =>
+  await page.route("**/api/status", (route) =>
     route.fulfill({ json: { status: "ok", service: "mars-api" } }),
   );
 });
@@ -100,4 +102,41 @@ test("fits a 360px viewport and supports both themes", async ({ page }) => {
   expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
   await page.getByRole("button", { name: "Switch to dark theme" }).click();
   await expect(root).toHaveAttribute("data-theme", "dark");
+});
+
+test("Standard and Dev modes send different modes and explain the difference", async ({ page }) => {
+  const sentModes: string[] = [];
+  await page.route("**/api/chat", async (route) => {
+    const payload = route.request().postDataJSON() as { mode?: string };
+    sentModes.push(payload.mode || "");
+    await route.fulfill({ json: { answer: payload.mode === "dev" ? "Technical answer." : "Simple answer." } });
+  });
+  await page.goto("/");
+  await expect(page.getByText("Clear, approachable answers with useful context.")).toBeVisible();
+  await page.getByRole("textbox", { name: "Message M.A.R.S." }).fill("Explain APIs");
+  await page.getByRole("button", { name: "Send message" }).click();
+  await expect(page.getByText("Simple answer.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Dev", exact: true }).click();
+  await expect(page.getByText("Technical depth for code, architecture, debugging and trade-offs.")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Message M.A.R.S." })).toHaveAttribute("placeholder", "Ask a technical question…");
+  await page.getByRole("textbox", { name: "Message M.A.R.S." }).fill("Explain API authentication");
+  await page.getByRole("button", { name: "Send message" }).click();
+  await expect(page.getByText("Technical answer.")).toBeVisible();
+  expect(sentModes).toEqual(["standard", "dev"]);
+});
+
+test("light theme applies real light surfaces and persists after reload", async ({ page }) => {
+  await page.goto("/");
+  const app = page.locator(".mars-app");
+  const before = await app.evaluate((element) => getComputedStyle(element).backgroundColor);
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  const after = await app.evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(after).not.toBe(before);
+  expect(after).toBe("rgb(245, 246, 248)");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  const afterReload = await app.evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(afterReload).toBe("rgb(245, 246, 248)");
 });
