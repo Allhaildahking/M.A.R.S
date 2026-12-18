@@ -192,7 +192,7 @@ export default function HomePage() {
   useEffect(() => {
     const voiceWindow = window as RecognitionWindow;
     setVoiceSupported(Boolean(voiceWindow.SpeechRecognition || voiceWindow.webkitSpeechRecognition));
-    setSpeechSupported("speechSynthesis" in window && typeof window.SpeechSynthesisUtterance !== "undefined");
+    setSpeechSupported("speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined");
     return () => {
       recognitionRef.current?.abort();
       window.speechSynthesis?.cancel();
@@ -200,6 +200,7 @@ export default function HomePage() {
   }, []);
 
   function newChat() {
+    cancelVoice();
     const next = makeChat();
     setChats((current) => [next, ...current].slice(0, 100));
     setCurrentChatId(next.id); setMessages([]); setPrompt(""); setChatError(null); setVoiceError("");
@@ -208,6 +209,7 @@ export default function HomePage() {
     requestAnimationFrame(() => composerRef.current?.focus());
   }
   function openChat(chat: ChatEntry) {
+    cancelVoice();
     setCurrentChatId(chat.id); setMessages(chat.messages); setPrompt(""); setChatError(null); setVoiceError("");
     setHistoryOpen(false); stickToBottom.current = true;
     window.localStorage.setItem(CURRENT_CHAT_KEY, chat.id);
@@ -269,7 +271,7 @@ export default function HomePage() {
       appendToChat(requestChatId, { role: "assistant", content: payload.answer });
       if (voiceReplies && activeChatIdRef.current === requestChatId && speechSupported && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
-        const utterance = new window.SpeechSynthesisUtterance(payload.answer);
+        const utterance = new SpeechSynthesisUtterance(payload.answer);
         utterance.rate = 1.02;
         utterance.onstart = () => setSpeaking(true);
         utterance.onend = () => setSpeaking(false);
