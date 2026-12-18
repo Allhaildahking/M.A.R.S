@@ -74,12 +74,12 @@ function retryDelay(value: string | null): number {
 }
 function toSpeechText(value: string): string {
   return value
-    .replace(/```[\\s\\S]*?```/g, " Code block omitted. ")
-    .replace(/\\[([^\\]]+)\\]\\(https?:\\/\\/[^)]+\\)/g, "$1")
-    .replace(/`([^\`]+)`/g, "$1")
-    .replace(/(^|\\n)\\s{0,3}#{1,6}\\s/g, " ")
+    .replace(/```[\s\S]*?```/g, " Code block omitted. ")
+    .replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/(^|\n)\s{0,3}#{1,6}\s/g, " ")
     .replace(/[*_~>|]/g, " ")
-    .replace(/\\s+/g, " ")
+    .replace(/\s+/g, " ")
     .trim();
 }
 
