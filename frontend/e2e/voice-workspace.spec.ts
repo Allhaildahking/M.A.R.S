@@ -93,3 +93,33 @@ test("explains when the browser does not support voice input", async ({ page }) 
   await expect(page.getByText("Voice input works in supported Chrome or Edge browsers.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Start voice input" })).toBeDisabled();
 });
+
+test("sending typed text cancels an active microphone session without a duplicate turn", async ({ page }) => {
+  await page.addInitScript(() => {
+    class MockRecognition {
+      lang = "";
+      interimResults = false;
+      continuous = false;
+      onresult: ((event: unknown) => void) | null = null;
+      onerror: ((event: { error: string }) => void) | null = null;
+      onend: (() => void) | null = null;
+      start() {}
+      stop() { this.onend?.(); }
+      abort() { this.onend?.(); }
+    }
+    Object.defineProperty(window, "SpeechRecognition", { value: MockRecognition, configurable: true });
+  });
+  const sentMessages: string[] = [];
+  await page.route("**/api/chat", async (route) => {
+    const payload = route.request().postDataJSON() as { message: string };
+    sentMessages.push(payload.message);
+    await route.fulfill({ json: { answer: "Typed turn received." } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start voice input" }).click();
+  await page.getByRole("textbox", { name: "Message M.A.R.S." }).fill("Typed message");
+  await page.getByRole("button", { name: "Send message" }).click();
+  await expect(page.getByText("Typed turn received.")).toBeVisible();
+  expect(sentMessages).toEqual(["Typed message"]);
+  await expect(page.getByRole("button", { name: "Start voice input" })).toBeEnabled();
+});
