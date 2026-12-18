@@ -220,7 +220,7 @@ export default function HomePage() {
       cancelVoice();
       const next = remaining[0] || makeChat();
       setChats(remaining.length ? remaining : [next]); setCurrentChatId(next.id); setMessages(next.messages);
-      setChatError(null); window.localStorage.setItem(CURRENT_CHAT_KEY, next.id);
+      setPrompt(""); setChatError(null); setVoiceError(""); window.localStorage.setItem(CURRENT_CHAT_KEY, next.id);
     } else setChats(remaining);
   }
   function appendToChat(chatId: string, item: Message) {
@@ -229,10 +229,17 @@ export default function HomePage() {
     if (activeChatIdRef.current === chatId) setMessages((current) => [...current, item]);
   }
 
-  async function sendPrompt(event?: FormEvent<HTMLFormElement>, suggested?: string, retrying = false) {
+  async function sendPrompt(event?: FormEvent<HTMLFormElement>, suggested?: string, retrying = false, fromVoice = false) {
     event?.preventDefault();
     const value = (suggested ?? prompt).trim();
     if (!value || sending || !currentChatId || (chatError?.kind === "429" && retrySeconds > 0 && !retrying)) return;
+    if (!fromVoice && recognitionRef.current) {
+      shouldSubmitVoiceRef.current = false;
+      recognitionRef.current.abort();
+      recognitionRef.current = null;
+      setListening(false);
+      setVoiceTranscript("");
+    }
     const requestChatId = currentChatId;
     const correctionPattern = /\b(?:no|actually|i meant|i said|i prefer|i want|keep it|please use|not (?:the|that|this|what)|that's wrong|you misunderstood|don't|do not|stop|instead|correction)\b/i;
     const olderCorrections = messages.filter((item) => item.role === "user" && correctionPattern.test(item.content)).slice(-8);
@@ -262,7 +269,7 @@ export default function HomePage() {
         } else {
           setChatError({ kind: "other", message: typeof payload?.error === "string" ? payload.error : "M.A.R.S. couldn't complete that request.", prompt: value });
         }
-        setApiStatus("disconnected");
+          if (response.status === 502) setApiStatus("disconnected");
         return;
       }
       if (typeof payload?.answer !== "string") {
@@ -323,7 +330,7 @@ export default function HomePage() {
       setListening(false);
       const transcript = finalTranscriptRef.current.trim();
       setVoiceTranscript("");
-      if (shouldSubmitVoiceRef.current && transcript) void sendPrompt(undefined, transcript);
+      if (shouldSubmitVoiceRef.current && transcript) void sendPrompt(undefined, transcript, false, true);
       else if (shouldSubmitVoiceRef.current) setVoiceError("I didn't catch that. Try again or type your message.");
       shouldSubmitVoiceRef.current = false;
       recognitionRef.current = null;
