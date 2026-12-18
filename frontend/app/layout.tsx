@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "A private workspace for thinking, research, and building.",
 };
 
-const themeBootstrap = `try { var theme = localStorage.getItem("mars.theme.v1"); if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme; } catch (_) {}`;
+const themeBootstrap = `(() => { try { const savedTheme = localStorage.getItem("mars.theme.v1"); if (savedTheme === "light" || savedTheme === "dark") document.documentElement.dataset.theme = savedTheme; } catch (_) {} })();`;
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
