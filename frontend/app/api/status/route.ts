@@ -22,7 +22,7 @@ export async function GET() {
     const response = await fetch(healthUrl, {
       method: "GET",
       cache: "no-store",
-      signal: AbortSignal.timeout(8_000),
+      signal: AbortSignal.timeout(60_000),
     });
     if (!response.ok) throw new Error("API health check failed");
     const payload: unknown = await response.json();
