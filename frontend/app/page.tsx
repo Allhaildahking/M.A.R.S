@@ -385,7 +385,7 @@ export default function HomePage() {
         </div>
         <div className="sidebar-bottom">
           <div className="region-note"><span className="region-dot" /> A workspace for thinking and research</div>
-          <div className="connection"><span className={`connection-dot ${apiStatus}`} />{apiStatus === "checking" ? "Checking connection…" : apiStatus === "connected" ? "Service available" : "Service unavailable"}</div>
+          <div className="connection"><span className={`connection-dot ${apiStatus}`} />{apiStatus === "checking" ? "Checking connection…" : apiStatus === "connected" ? "API reachable" : "API unavailable"}</div>
         </div>
       </aside>
 
