@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const configuredUrl = process.env.MARS_API_URL || process.env.MARS_BACKEND_INTERNAL_URL;
   if (!configuredUrl) {
-    return NextResponse.json({ status: "unavailable", service: "mars-api" }, { status: 503 });
+    return NextResponse.json({ status: "unavailable", service: "mars-api" }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
 
   let healthUrl: URL;
