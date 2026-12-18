@@ -160,7 +160,7 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
 .chat-error strong { display: block; margin-bottom: 4px; color: var(--text); font-size: var(--text-sm); }
 .chat-error p { margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.5; }
 .chat-error .retry-countdown { margin-top: 5px; color: var(--subtle); font-variant-numeric: tabular-nums; }
-.chat-error.\35 03, .chat-error.network, .chat-error.other { border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
+.chat-error[data-kind="503"], .chat-error.network, .chat-error.other { border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
 .retry-button { flex: 0 0 auto; min-height: 34px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-raised); color: var(--text); font-size: var(--text-xs); }
 .retry-button:not(:disabled):hover { background: var(--surface-hover); }
 
