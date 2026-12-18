@@ -463,7 +463,7 @@ export default function HomePage() {
             <div className="composer-footer">
               <span className="composer-hint">{mode === "standard" ? "Standard · clear answers" : "Dev · technical depth"} · Enter to send</span>
               <div className="composer-actions">
-                <button className={voiceReplies ? "voice-replies active" : "voice-replies"} type="button" aria-pressed={voiceReplies} disabled={!speechSupported} onClick={() => {
+                <button className={voiceReplies ? "voice-replies active" : "voice-replies"} type="button" aria-label={voiceReplies ? "Disable spoken replies" : "Enable spoken replies"} aria-pressed={voiceReplies} disabled={!speechSupported} onClick={() => {
                   if (voiceReplies) { window.speechSynthesis?.cancel(); setSpeaking(false); }
                   setVoiceReplies(!voiceReplies);
                 }} title={voiceReplies ? "Turn spoken replies off" : "Read assistant replies aloud"}>{speaking ? "Ⅱ Speaking" : voiceReplies ? "◖ Read on" : "◖ Read"}</button>
@@ -473,6 +473,7 @@ export default function HomePage() {
               </div>
             </div>
           </form>
+          {!voiceSupported && <p className="voice-support-note">Voice input works in supported Chrome or Edge browsers.</p>}
           <p className="disclaimer">M.A.R.S. can make mistakes. Check important information.</p>
         </div>
       </section>
