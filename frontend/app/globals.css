@@ -52,6 +52,12 @@
 }
 
 * { box-sizing: border-box; }
+.icon { display: block; width: 16px; height: 16px; flex: 0 0 auto; }
+.theme-toggle .icon { width: 17px; height: 17px; }
+.history-delete .icon { width: 14px; height: 14px; }
+.voice-replies .icon { width: 14px; height: 14px; }
+.voice-input .icon, .send-button .icon { width: 18px; height: 18px; }
+.send-loading { font-size: 16px; line-height: 1; }
 html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: var(--bg); color: var(--text); }
 body { font-family: var(--ui); font-size: var(--text-base); -webkit-font-smoothing: antialiased; }
 button, textarea { font: inherit; }
