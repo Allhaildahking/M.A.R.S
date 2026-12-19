@@ -24,6 +24,36 @@ jobs:
           cache-dependency-path: pyproject.toml
       - name: Install MARS
         run: python -m pip install -e .
+      - name: Install pinned Gemini API CLI
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/google-gemini/gemini-api-cli/main/scripts/install.sh | GEMINI_VERSION=v0.7.0 bash
+          gemini-api version
+      - name: Verify Gemini API through the CLI
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+        shell: bash
+        run: |
+          set +x
+          for key_name in GEMINI_API_KEY GEMINI_API_KEY_2 GEMINI_API_KEY_3; do
+            key="${!key_name:-}"
+            if [[ -z "$key" ]]; then
+              continue
+            fi
+            echo "Checking Gemini CLI with credential slot $key_name"
+            if GEMINI_API_KEY="$key" gemini-api generate \
+              --model gemini-4-hydrogen \
+              --stream=false \
+              -o json \
+              "Reply with exactly: MARS Gemini CLI connected."; then
+              echo "PASS: Gemini API CLI completed a live request."
+              exit 0
+            fi
+            echo "Credential slot $key_name could not complete the CLI smoke request; trying the next configured key."
+          done
+          echo "No configured Gemini key completed the CLI smoke request."
+          exit 1
       - name: Make a real Gemini Google Search grounding request
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
