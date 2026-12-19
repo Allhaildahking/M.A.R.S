@@ -185,6 +185,17 @@ class GeminiProvider:
         )
 
     @staticmethod
+    def _is_timeout_error(error: Exception) -> bool:
+        timeout_types = (httpx.TimeoutException, TimeoutError)
+        return isinstance(error, timeout_types) or (
+            isinstance(GENAI_TIMEOUT_ERROR, type)
+            and isinstance(error, GENAI_TIMEOUT_ERROR)
+        ) or (
+            error.__class__.__module__.startswith("google.genai")
+            and "timeout" in error.__class__.__name__.lower()
+        )
+
+    @staticmethod
     def _is_retryable_error(error: Exception, *, is_timeout: bool) -> bool:
         """Retry only quota, transient, model-availability, and timeout failures."""
         status = getattr(error, "code", None) or getattr(error, "status_code", None)
@@ -217,7 +228,8 @@ class GeminiProvider:
             MIN_GEMINI_TIMEOUT_SECONDS,
             min(10.0, timeout_seconds, remaining),
         )
-        primary_failures: list[tuple[genai.Client, Exception, bool]] = []
+        generation_started = time.perf_counter()
+        primary_failures: list[tuple[int, genai.Client, Exception, bool]] = []
         last_error: Exception | None = None
 
         # Try the primary model with each configured credential before falling
@@ -251,14 +263,7 @@ class GeminiProvider:
                 last_error = exc
                 primary_duration = time.perf_counter() - primary_started
                 status_code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
-                timeout_types = (httpx.TimeoutException, TimeoutError)
-                is_timeout = isinstance(exc, timeout_types) or (
-                    isinstance(GENAI_TIMEOUT_ERROR, type)
-                    and isinstance(exc, GENAI_TIMEOUT_ERROR)
-                ) or (
-                    exc.__class__.__module__.startswith("google.genai")
-                    and "timeout" in exc.__class__.__name__.lower()
-                )
+                is_timeout = self._is_timeout_error(exc)
                 if self._is_credential_error(exc):
                     logger.warning(
                         "Gemini credential rejected key_slot=%d request_id=%s "
@@ -282,7 +287,7 @@ class GeminiProvider:
                     primary_timeout,
                     status_code,
                 )
-                primary_failures.append((client, exc, is_timeout))
+                primary_failures.append((key_index, client, exc, is_timeout))
 
         if not primary_failures:
             raise GeminiProviderError(
@@ -300,13 +305,11 @@ class GeminiProvider:
 
         # Only use fallback models after the primary model has been tried with
         # every configured key. This gives a healthy secondary key first chance.
-        for key_index, (client, primary_error, is_timeout) in enumerate(
-            primary_failures, start=1
-        ):
+        for key_index, client, primary_error, is_timeout in primary_failures:
             fallback_remaining = (
                 deadline - time.perf_counter()
                 if deadline is not None
-                else timeout_seconds - (time.perf_counter() - primary_started)
+                else timeout_seconds - (time.perf_counter() - generation_started)
             )
             if fallback_remaining < MIN_GEMINI_TIMEOUT_SECONDS:
                 logger.warning(
@@ -353,9 +356,7 @@ class GeminiProvider:
                     not self._is_credential_error(fallback_exc)
                     and not self._is_retryable_error(
                         fallback_exc,
-                        is_timeout=isinstance(
-                            fallback_exc, (httpx.TimeoutException, TimeoutError)
-                        ),
+                        is_timeout=self._is_timeout_error(fallback_exc),
                     )
                 ):
                     raise GeminiProviderError(
