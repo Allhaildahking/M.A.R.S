@@ -336,9 +336,10 @@ class GeminiProvider:
                 MIN_GEMINI_TIMEOUT_SECONDS,
                 min(12.0, fallback_remaining),
             )
-            failure_kind = "timeout" if is_timeout else (
-                f"HTTP {getattr(primary_error, 'code', None) or getattr(primary_error, 'status_code', None)}"
+            primary_status = getattr(primary_error, "code", None) or getattr(
+                primary_error, "status_code", None
             )
+            failure_kind = "timeout" if is_timeout else f"HTTP {primary_status}"
             logger.warning(
                 "Gemini primary model %s returned %s; retrying once with fallback model %s "
                 "key_slot=%d request_id=%s.",
