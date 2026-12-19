@@ -594,16 +594,15 @@ class WebSearchTool:
                 len(search_queries),
             )
             _SEARCH_CIRCUIT_BREAKER.record_success()
-            return ToolResult(
-                success=True,
-                output={
-                    "query": query.strip(),
-                    "provider": provider,
-                    "search_queries": search_queries,
-                    "result_count": len(results),
-                    "results": results,
-                },
-            )
+            output = {
+                "query": query.strip(),
+                "result_count": len(results),
+                "results": results,
+            }
+            if provider == "grounded":
+                output["provider"] = provider
+                output["search_queries"] = search_queries
+            return ToolResult(success=True, output=output)
         except Exception as error:
             _SEARCH_CIRCUIT_BREAKER.record_failure(is_probe=is_probe)
             errno = getattr(error, "errno", None)
