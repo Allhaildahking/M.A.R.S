@@ -122,7 +122,7 @@ python -m pip install -e ".[dev]"
 
 On Windows, activate the environment with `.venv\\Scripts\\activate`.
 
-Copy `.env.example` to `.env`, then set the values needed for the features you want to use. Never commit real API keys or tokens. `GEMINI_API_KEY` is required for live Gemini responses; tests that do not make live provider calls should run without it.
+Copy `.env.example` to `.env`, then set the values needed for the features you want to use. Never commit real API keys or tokens. Set `GEMINI_API_KEY` for live Gemini responses; optionally add `GEMINI_API_KEY_2` and `GEMINI_API_KEY_3` as finite fallbacks. Tests that do not make live provider calls should run without these keys.
 
 The API reads settings from environment variables. To load the values from the `.env` file you copied, start Uvicorn with `--env-file .env` (the installed `uvicorn[standard]` extra provides dotenv support):
 
