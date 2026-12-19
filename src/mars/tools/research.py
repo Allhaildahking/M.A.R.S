@@ -470,7 +470,11 @@ class WebSearchTool:
                 ),
             )
 
-        mode = settings.search_mode if settings.search_mode in {"ddgs", "grounded", "auto"} else "ddgs"
+        mode = (
+            settings.search_mode
+            if settings.search_mode in {"ddgs", "grounded", "auto"}
+            else "ddgs"
+        )
         if mode != settings.search_mode:
             logger.warning("Unknown MARS_SEARCH_MODE=%r; using ddgs", settings.search_mode)
 
