@@ -2,6 +2,9 @@ name: Gemini Grounding Smoke Test
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feat/gemini-grounded-search
 
 permissions:
   contents: read
