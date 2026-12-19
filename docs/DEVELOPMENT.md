@@ -96,10 +96,13 @@ npx skills add google-gemini/gemini-skills --skill gemini-api-cli
 ```
 
 The backend accepts `GEMINI_API_KEY`, `GEMINI_API_KEY_2`, and `GEMINI_API_KEY_3`.
-It tries configured credentials and the primary/fallback search models for quota, transient,
+It tries configured credentials and primary/fallback models for quota, transient,
 model-availability, or credential-rejection failures. Invalid credentials are skipped rather
-than repeatedly retried. GitHub Actions secrets are used by CI; production hosting needs the
-same variables configured separately in its own server-side environment.
+than repeatedly retried. Key rotation is a reliability fallback, not extra quota: Gemini rate
+limits are applied per Google Cloud project, so keys from the same project share limits. Check
+[AI Studio rate limits](https://aistudio.google.com/rate-limit) before adding more keys. GitHub
+Actions secrets are used by CI; production hosting needs the same variables configured
+separately in its own server-side environment.
 
 ## Boundaries to preserve
 
