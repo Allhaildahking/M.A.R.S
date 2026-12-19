@@ -528,3 +528,83 @@ def test_search_circuit_breaker_probe_failure_reopens_via_execute(monkeypatch) -
     assert len(calls) == 4
     assert tool.execute({"query": "normal after reset"}).success
     assert len(calls) == 5
+
+
+
+def test_grounded_search_returns_normalized_source_links_and_queries(monkeypatch) -> None:
+    monkeypatch.setattr(research.settings, "search_mode", "grounded")
+    monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker())
+    tool = WebSearchTool(
+        searcher=lambda query, limit: (_ for _ in ()).throw(AssertionError("DDGS must not run")),
+        grounded_searcher=lambda query, limit: (
+            [{
+                "title": "Official Gemini docs",
+                "url": "https://ai.google.dev/gemini-api/docs/google-search?utm_source=test",
+                "snippet": "Grounding documentation",
+            }],
+            ["Gemini Google Search grounding"],
+        ),
+    )
+
+    result = tool.execute({"query": "Gemini search grounding"})
+
+    assert result.success
+    assert result.output["provider"] == "grounded"
+    assert result.output["search_queries"] == ["Gemini Google Search grounding"]
+    assert result.output["results"][0]["url"] == "https://ai.google.dev/gemini-api/docs/google-search"
+    assert result.output["results"][0]["domain"] == "ai.google.dev"
+
+
+def test_auto_search_falls_back_to_ddgs_when_grounding_fails(monkeypatch, caplog) -> None:
+    monkeypatch.setattr(research.settings, "search_mode", "auto")
+    monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker())
+    calls: list[str] = []
+
+    def grounded(query: str, limit: int):
+        calls.append("grounded")
+        raise RuntimeError("Gemini unavailable")
+
+    def ddgs(query: str, limit: int):
+        calls.append("ddgs")
+        return [{"title": "Fallback source", "href": "https://example.com/news", "body": "Fallback result"}]
+
+    result = WebSearchTool(searcher=ddgs, grounded_searcher=grounded).execute(
+        {"query": "latest technology news"}
+    )
+
+    assert result.success
+    assert calls == ["grounded", "ddgs"]
+    assert result.output["results"][0]["title"] == "Fallback source"
+    assert "falling back to ddgs" in caplog.text
+
+
+def test_auto_search_falls_back_when_grounding_has_no_sources(monkeypatch) -> None:
+    monkeypatch.setattr(research.settings, "search_mode", "auto")
+    monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker())
+    tool = WebSearchTool(
+        searcher=lambda query, limit: [
+            {"title": "DDGS result", "href": "https://example.org/story", "body": "Found"}
+        ],
+        grounded_searcher=lambda query, limit: ([], ["query issued"]),
+    )
+
+    result = tool.execute({"query": "current events"})
+
+    assert result.success
+    assert result.output["results"][0]["title"] == "DDGS result"
+
+
+def test_ddgs_mode_preserves_existing_result_contract(monkeypatch) -> None:
+    monkeypatch.setattr(research.settings, "search_mode", "ddgs")
+    monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker())
+    result = WebSearchTool(
+        searcher=lambda query, limit: [
+            {"title": "Existing result", "href": "https://example.net/"}
+        ],
+        grounded_searcher=lambda query, limit: (_ for _ in ()).throw(
+            AssertionError("Grounding must not run in ddgs mode")
+        ),
+    ).execute({"query": "existing behavior"})
+
+    assert result.success
+    assert set(result.output) == {"query", "result_count", "results"}
