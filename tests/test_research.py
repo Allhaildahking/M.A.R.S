@@ -616,3 +616,89 @@ def test_ddgs_mode_preserves_existing_result_contract(monkeypatch) -> None:
 
     assert result.success
     assert set(result.output) == {"query", "result_count", "results"}
+
+
+
+def test_gemini_retry_classifier_only_retries_transient_and_quota_errors() -> None:
+    assert research._is_retryable_gemini_error(RuntimeError("RESOURCE_EXHAUSTED"))
+    assert research._is_retryable_gemini_error(RuntimeError("503 Service Unavailable"))
+    assert not research._is_retryable_gemini_error(RuntimeError("401 API key not valid"))
+    assert not research._is_retryable_gemini_error(RuntimeError("400 invalid argument"))
+
+
+def test_grounded_search_rotates_keys_after_retryable_model_failures(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    import google.genai
+
+    monkeypatch.setattr(
+        research,
+        "settings",
+        SimpleNamespace(
+            gemini_api_keys=("key-one", "key-two"),
+            gemini_search_models=("model-primary", "model-fallback"),
+        ),
+    )
+    calls: list[tuple[str, str]] = []
+
+    class FakeModels:
+        def __init__(self, key: str) -> None:
+            self.key = key
+
+        def generate_content(self, *, model, contents, config):
+            calls.append((self.key, model))
+            if self.key == "key-one":
+                raise RuntimeError("429 RESOURCE_EXHAUSTED")
+            return SimpleNamespace(candidates=[])
+
+    class FakeClient:
+        def __init__(self, *, api_key, http_options):
+            self.models = FakeModels(api_key)
+
+    monkeypatch.setattr(google.genai, "Client", FakeClient)
+
+    results, queries = research._grounded_search("test query", 3)
+
+    assert results == []
+    assert queries == []
+    assert calls == [
+        ("key-one", "model-primary"),
+        ("key-one", "model-fallback"),
+        ("key-two", "model-primary"),
+    ]
+
+
+def test_grounded_search_does_not_rotate_on_invalid_credentials(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    import google.genai
+
+    monkeypatch.setattr(
+        research,
+        "settings",
+        SimpleNamespace(
+            gemini_api_keys=("key-one", "key-two"),
+            gemini_search_models=("model-primary", "model-fallback"),
+        ),
+    )
+    calls: list[str] = []
+
+    class FakeModels:
+        def generate_content(self, *, model, contents, config):
+            calls.append(model)
+            raise RuntimeError("401 API key not valid")
+
+    class FakeClient:
+        def __init__(self, *, api_key, http_options):
+            self.models = FakeModels()
+
+    monkeypatch.setattr(google.genai, "Client", FakeClient)
+
+    try:
+        research._grounded_search("test query", 3)
+    except RuntimeError as error:
+        assert "401 API key not valid" in str(error)
+    else:
+        raise AssertionError("Invalid credentials should fail without rotating keys")
+
+    assert calls == ["model-primary"]
