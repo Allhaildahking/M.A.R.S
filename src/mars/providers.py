@@ -72,13 +72,25 @@ class GeminiProvider:
             if fallback_model is not None
             else settings.gemini_fallback_model
         )
-        self.client = client or genai.Client(
-            api_key=api_key or settings.gemini_api_key,
-            http_options=types.HttpOptions(
-                timeout=15_000,
-                retry_options=types.HttpRetryOptions(attempts=1),
-            ),
+        http_options = types.HttpOptions(
+            timeout=15_000,
+            retry_options=types.HttpRetryOptions(attempts=1),
         )
+        if client is not None:
+            self.clients = [client]
+        else:
+            configured_keys = (
+                (api_key,)
+                if api_key is not None
+                else getattr(settings, "gemini_api_keys", ())
+            )
+            if not configured_keys:
+                configured_keys = (getattr(settings, "gemini_api_key", None),)
+            self.clients = [
+                genai.Client(api_key=key, http_options=http_options)
+                for key in dict.fromkeys(configured_keys)
+            ]
+        self.client = self.clients[0]
 
     @staticmethod
     def _system_instruction(messages: list[Message]) -> str | None:
@@ -157,6 +169,34 @@ class GeminiProvider:
         )
         return bool(LIVE_RESEARCH_PATTERN.search(latest_user_message))
 
+    @staticmethod
+    def _is_credential_error(error: Exception) -> bool:
+        """Identify credential failures so the next configured key can be tried."""
+        status = getattr(error, "code", None) or getattr(error, "status_code", None)
+        message = str(error).upper()
+        return status in {401, 403} or any(
+            marker in message
+            for marker in (
+                "API KEY NOT VALID",
+                "API_KEY_INVALID",
+                "UNAUTHENTICATED",
+                "PERMISSION_DENIED",
+            )
+        )
+
+    @staticmethod
+    def _is_retryable_error(error: Exception, *, is_timeout: bool) -> bool:
+        """Retry only quota, transient, model-availability, and timeout failures."""
+        status = getattr(error, "code", None) or getattr(error, "status_code", None)
+        message = str(error).upper()
+        return (
+            status in TRANSIENT_PROVIDER_STATUS_CODES
+            or status == 404
+            or is_timeout
+            or "MODEL_NOT_FOUND" in message
+            or "MODEL NOT FOUND" in message
+        )
+
     def _generate_content(
         self,
         *,
@@ -177,55 +217,92 @@ class GeminiProvider:
             MIN_GEMINI_TIMEOUT_SECONDS,
             min(10.0, timeout_seconds, remaining),
         )
-        primary_started = time.perf_counter()
-        try:
-            primary_config = config.model_copy(
-                update={
-                    "http_options": types.HttpOptions(
-                        timeout=max(1, int(primary_timeout * 1000)),
-                        retry_options=types.HttpRetryOptions(attempts=1),
-                    )
-                }
-            )
-            response = self.client.models.generate_content(
-                model=self.model,
-                contents=contents,
-                config=primary_config,
-            )
-            logger.warning(
-                "Gemini primary attempt request_id=%s duration_ms=%.1f timeout_s=%.2f",
-                request_id,
-                (time.perf_counter() - primary_started) * 1000,
-                primary_timeout,
-            )
-            return response
-        except Exception as exc:
-            primary_duration = time.perf_counter() - primary_started
-            logger.warning(
-                "Gemini primary attempt request_id=%s duration_ms=%.1f timeout_s=%.2f",
-                request_id,
-                primary_duration * 1000,
-                primary_timeout,
-            )
-            status_code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
-            timeout_types = (httpx.TimeoutException, TimeoutError)
-            is_timeout = isinstance(exc, timeout_types) or (
-                isinstance(GENAI_TIMEOUT_ERROR, type)
-                and isinstance(exc, GENAI_TIMEOUT_ERROR)
-            ) or (
-                exc.__class__.__module__.startswith("google.genai")
-                and "timeout" in exc.__class__.__name__.lower()
-            )
-            if (
-                not allow_fallback
-                or (status_code not in TRANSIENT_PROVIDER_STATUS_CODES and not is_timeout)
-                or not self.fallback_model
-                or self.fallback_model == self.model
-            ):
-                raise GeminiProviderError(
-                    "Gemini primary model failed and no fallback attempt was available."
-                ) from exc
+        primary_failures: list[tuple[genai.Client, Exception, bool]] = []
+        last_error: Exception | None = None
 
+        # Try the primary model with each configured credential before falling
+        # back to a different model. A rejected key is skipped immediately.
+        for key_index, client in enumerate(self.clients, start=1):
+            primary_started = time.perf_counter()
+            try:
+                primary_config = config.model_copy(
+                    update={
+                        "http_options": types.HttpOptions(
+                            timeout=max(1, int(primary_timeout * 1000)),
+                            retry_options=types.HttpRetryOptions(attempts=1),
+                        )
+                    }
+                )
+                response = client.models.generate_content(
+                    model=self.model,
+                    contents=contents,
+                    config=primary_config,
+                )
+                logger.warning(
+                    "Gemini primary attempt request_id=%s key_slot=%d duration_ms=%.1f "
+                    "timeout_s=%.2f",
+                    request_id,
+                    key_index,
+                    (time.perf_counter() - primary_started) * 1000,
+                    primary_timeout,
+                )
+                return response
+            except Exception as exc:
+                last_error = exc
+                primary_duration = time.perf_counter() - primary_started
+                status_code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+                timeout_types = (httpx.TimeoutException, TimeoutError)
+                is_timeout = isinstance(exc, timeout_types) or (
+                    isinstance(GENAI_TIMEOUT_ERROR, type)
+                    and isinstance(exc, GENAI_TIMEOUT_ERROR)
+                ) or (
+                    exc.__class__.__module__.startswith("google.genai")
+                    and "timeout" in exc.__class__.__name__.lower()
+                )
+                if self._is_credential_error(exc):
+                    logger.warning(
+                        "Gemini credential rejected key_slot=%d request_id=%s "
+                        "exception_type=%s status=%s; trying next key",
+                        key_index,
+                        request_id,
+                        type(exc).__name__,
+                        status_code,
+                    )
+                    continue
+                if not self._is_retryable_error(exc, is_timeout=is_timeout):
+                    raise GeminiProviderError(
+                        "Gemini primary model failed with a non-retryable error."
+                    ) from exc
+                logger.warning(
+                    "Gemini primary attempt request_id=%s key_slot=%d duration_ms=%.1f "
+                    "timeout_s=%.2f status=%s",
+                    request_id,
+                    key_index,
+                    primary_duration * 1000,
+                    primary_timeout,
+                    status_code,
+                )
+                primary_failures.append((client, exc, is_timeout))
+
+        if not primary_failures:
+            raise GeminiProviderError(
+                "Gemini rejected all configured credentials or no usable key was configured."
+            ) from last_error
+
+        if (
+            not allow_fallback
+            or not self.fallback_model
+            or self.fallback_model == self.model
+        ):
+            raise GeminiProviderError(
+                "Gemini primary model failed and no fallback attempt was available."
+            ) from last_error
+
+        # Only use fallback models after the primary model has been tried with
+        # every configured key. This gives a healthy secondary key first chance.
+        for key_index, (client, primary_error, is_timeout) in enumerate(
+            primary_failures, start=1
+        ):
             fallback_remaining = (
                 deadline - time.perf_counter()
                 if deadline is not None
@@ -237,21 +314,22 @@ class GeminiProvider:
                     request_id,
                     max(0.0, fallback_remaining),
                 )
-                raise GeminiProviderError(
-                    "Gemini fallback skipped because the request budget is nearly exhausted."
-                ) from exc
+                break
 
             fallback_timeout = max(
                 MIN_GEMINI_TIMEOUT_SECONDS,
                 min(12.0, fallback_remaining),
             )
-            failure_kind = "timeout" if is_timeout else f"HTTP {status_code}"
+            failure_kind = "timeout" if is_timeout else (
+                f"HTTP {getattr(primary_error, 'code', None) or getattr(primary_error, 'status_code', None)}"
+            )
             logger.warning(
                 "Gemini primary model %s returned %s; retrying once with fallback model %s "
-                "request_id=%s.",
+                "key_slot=%d request_id=%s.",
                 self.model,
                 failure_kind,
                 self.fallback_model,
+                key_index,
                 request_id,
             )
             fallback_started = time.perf_counter()
@@ -264,22 +342,38 @@ class GeminiProvider:
                         )
                     }
                 )
-                return self.client.models.generate_content(
+                return client.models.generate_content(
                     model=self.fallback_model,
                     contents=contents,
                     config=fallback_config,
                 )
             except Exception as fallback_exc:
-                raise GeminiProviderError(
-                    "Gemini primary and fallback model attempts both failed."
-                ) from fallback_exc
+                last_error = fallback_exc
+                if (
+                    not self._is_credential_error(fallback_exc)
+                    and not self._is_retryable_error(
+                        fallback_exc,
+                        is_timeout=isinstance(
+                            fallback_exc, (httpx.TimeoutException, TimeoutError)
+                        ),
+                    )
+                ):
+                    raise GeminiProviderError(
+                        "Gemini fallback model failed with a non-retryable error."
+                    ) from fallback_exc
             finally:
                 logger.warning(
-                    "Gemini fallback attempt request_id=%s duration_ms=%.1f timeout_s=%.2f",
+                    "Gemini fallback attempt request_id=%s key_slot=%d duration_ms=%.1f "
+                    "timeout_s=%.2f",
                     request_id,
+                    key_index,
                     (time.perf_counter() - fallback_started) * 1000,
                     fallback_timeout,
                 )
+
+        raise GeminiProviderError(
+            "Gemini primary and fallback model attempts failed for configured credentials."
+        ) from last_error
 
     def generate(
         self,
