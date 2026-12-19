@@ -668,7 +668,7 @@ def test_grounded_search_rotates_keys_after_retryable_model_failures(monkeypatch
     ]
 
 
-def test_grounded_search_does_not_rotate_on_invalid_credentials(monkeypatch) -> None:
+def test_grounded_search_skips_invalid_key_and_tries_next_credential(monkeypatch) -> None:
     from types import SimpleNamespace
 
     import google.genai
@@ -684,21 +684,24 @@ def test_grounded_search_does_not_rotate_on_invalid_credentials(monkeypatch) -> 
     calls: list[str] = []
 
     class FakeModels:
+        def __init__(self, key: str) -> None:
+            self.key = key
+
         def generate_content(self, *, model, contents, config):
-            calls.append(model)
-            raise RuntimeError("401 API key not valid")
+            calls.append((self.key, model))
+            if self.key == "key-one":
+                raise RuntimeError("401 API key not valid")
+            return SimpleNamespace(candidates=[])
 
     class FakeClient:
         def __init__(self, *, api_key, http_options):
-            self.models = FakeModels()
+            self.models = FakeModels(api_key)
 
     monkeypatch.setattr(google.genai, "Client", FakeClient)
 
-    try:
-        research._grounded_search("test query", 3)
-    except RuntimeError as error:
-        assert "401 API key not valid" in str(error)
-    else:
-        raise AssertionError("Invalid credentials should fail without rotating keys")
+    results, queries = research._grounded_search("test query", 3)
 
-    assert calls == ["model-primary"]
+    assert results == []
+    assert queries == []
+    # A rejected credential is skipped; do not waste attempts on its other models.
+    assert calls == [("key-one", "model-primary"), ("key-two", "model-primary")]
