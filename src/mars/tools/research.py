@@ -428,7 +428,7 @@ def _grounded_search(query: str, limit: int) -> tuple[list[dict[str, Any]], list
                 last_error = error
                 status = getattr(error, "code", None) or getattr(error, "status_code", None)
                 message = str(error).upper()
-                if status in {400, 401, 403} or any(
+                if status in {401, 403} or any(
                     marker in message
                     for marker in ("API KEY NOT VALID", "API_KEY_INVALID", "UNAUTHENTICATED", "PERMISSION_DENIED")
                 ):
