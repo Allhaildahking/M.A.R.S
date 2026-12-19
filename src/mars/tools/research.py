@@ -344,64 +344,133 @@ def _normalize_result_url(url: str) -> tuple[str, str] | None:
         return None
 
 
+def _is_retryable_gemini_error(error: Exception) -> bool:
+    """Retry another key/model only for quota, transient, or availability failures."""
+    status_values = (
+        getattr(error, "code", None),
+        getattr(error, "status_code", None),
+        getattr(error, "status", None),
+    )
+    retryable_statuses = {429, 500, 502, 503, 504}
+    for value in status_values:
+        try:
+            if int(value) in retryable_statuses:
+                return True
+        except (TypeError, ValueError):
+            pass
+
+    message = str(error).upper()
+    return any(
+        marker in message
+        for marker in (
+            "RESOURCE_EXHAUSTED",
+            "TOO MANY REQUESTS",
+            "RATE LIMIT",
+            "UNAVAILABLE",
+            "DEADLINE_EXCEEDED",
+            "INTERNAL SERVER ERROR",
+            "SERVICE UNAVAILABLE",
+            "GATEWAY TIMEOUT",
+        )
+    )
+
+
 def _grounded_search(query: str, limit: int) -> tuple[list[dict[str, Any]], list[str]]:
-    """Run a separate Gemini request with Google Search grounding only."""
-    if not settings.gemini_api_key:
-        raise RuntimeError("GEMINI_API_KEY is not configured for grounded search.")
+    """Run Gemini Google Search grounding with ordered key/model fallback."""
+    api_keys = getattr(settings, "gemini_api_keys", ())
+    if not api_keys:
+        # Compatibility with lightweight settings objects and older deployments.
+        api_keys = tuple(
+            key for key in (
+                getattr(settings, "gemini_api_key", None),
+                getattr(settings, "gemini_api_key_2", None),
+                getattr(settings, "gemini_api_key_3", None),
+            ) if key
+        )
+    models = getattr(settings, "gemini_search_models", ())
+    if not models:
+        models = tuple(
+            model for model in (
+                getattr(settings, "search_model", None),
+                getattr(settings, "gemini_fallback_model", None),
+            ) if model
+        )
+    if not api_keys:
+        raise RuntimeError("No Gemini API keys are configured for grounded search.")
+    if not models:
+        raise RuntimeError("No Gemini search models are configured.")
 
     from google import genai
     from google.genai import types
 
-    client = genai.Client(
-        api_key=settings.gemini_api_key,
-        http_options=types.HttpOptions(
-            timeout=int(_GROUNDED_HTTP_TIMEOUT_SECONDS * 1000),
-            retry_options=types.HttpRetryOptions(attempts=1),
-        ),
+    http_options = types.HttpOptions(
+        timeout=int(_GROUNDED_HTTP_TIMEOUT_SECONDS * 1000),
+        retry_options=types.HttpRetryOptions(attempts=1),
     )
-    response = client.models.generate_content(
-        model=settings.search_model,
-        contents=query,
-        config=types.GenerateContentConfig(
-            tools=[types.Tool(google_search=types.GoogleSearch())],
-            http_options=types.HttpOptions(
-                timeout=int(_GROUNDED_HTTP_TIMEOUT_SECONDS * 1000),
-                retry_options=types.HttpRetryOptions(attempts=1),
-            ),
-        ),
-    )
+    last_error: Exception | None = None
+    attempts = 0
+    for key_index, api_key in enumerate(api_keys, start=1):
+        for model in models:
+            attempts += 1
+            client = genai.Client(api_key=api_key, http_options=http_options)
+            try:
+                response = client.models.generate_content(
+                    model=model,
+                    contents=query,
+                    config=types.GenerateContentConfig(
+                        tools=[types.Tool(google_search=types.GoogleSearch())],
+                        http_options=http_options,
+                    ),
+                )
+            except Exception as error:
+                last_error = error
+                if not _is_retryable_gemini_error(error):
+                    raise
+                logger.warning(
+                    "Gemini grounded search retryable failure key_slot=%d model=%s "
+                    "exception_type=%s status=%s",
+                    key_index,
+                    model,
+                    type(error).__name__,
+                    getattr(error, "code", None) or getattr(error, "status_code", None),
+                )
+                continue
 
-    candidate = (getattr(response, "candidates", None) or [None])[0]
-    metadata = getattr(candidate, "grounding_metadata", None) if candidate else None
-    if metadata is None:
-        return [], []
+            candidate = (getattr(response, "candidates", None) or [None])[0]
+            metadata = getattr(candidate, "grounding_metadata", None) if candidate else None
+            if metadata is None:
+                return [], []
 
-    queries = list(getattr(metadata, "web_search_queries", None) or [])
-    snippets_by_index: dict[int, str] = {}
-    for support in getattr(metadata, "grounding_supports", None) or []:
-        segment = getattr(support, "segment", None)
-        segment_text = str(getattr(segment, "text", "") or "").strip()
-        for index in getattr(support, "grounding_chunk_indices", None) or []:
-            if segment_text:
-                snippets_by_index.setdefault(int(index), segment_text)
+            queries = list(getattr(metadata, "web_search_queries", None) or [])
+            snippets_by_index: dict[int, str] = {}
+            for support in getattr(metadata, "grounding_supports", None) or []:
+                segment = getattr(support, "segment", None)
+                segment_text = str(getattr(segment, "text", "") or "").strip()
+                for index in getattr(support, "grounding_chunk_indices", None) or []:
+                    if segment_text:
+                        snippets_by_index.setdefault(int(index), segment_text)
 
-    results: list[dict[str, Any]] = []
-    for index, chunk in enumerate(getattr(metadata, "grounding_chunks", None) or []):
-        web = getattr(chunk, "web", None)
-        if web is None:
-            continue
-        url = str(getattr(web, "uri", "") or "").strip()
-        title = str(getattr(web, "title", "") or "").strip()
-        if not url or not title:
-            continue
-        results.append({
-            "title": title,
-            "url": url,
-            "snippet": snippets_by_index.get(index, ""),
-        })
-        if len(results) >= limit:
-            break
-    return results, [str(item) for item in queries[:8]]
+            results: list[dict[str, Any]] = []
+            for index, chunk in enumerate(getattr(metadata, "grounding_chunks", None) or []):
+                web = getattr(chunk, "web", None)
+                if web is None:
+                    continue
+                url = str(getattr(web, "uri", "") or "").strip()
+                title = str(getattr(web, "title", "") or "").strip()
+                if not url or not title:
+                    continue
+                results.append({
+                    "title": title,
+                    "url": url,
+                    "snippet": snippets_by_index.get(index, ""),
+                })
+                if len(results) >= limit:
+                    break
+            return results, [str(item) for item in queries[:8]]
+
+    raise RuntimeError(
+        f"Gemini grounded search exhausted {attempts} configured key/model combinations."
+    ) from last_error
 
 
 class WebSearchTool:
