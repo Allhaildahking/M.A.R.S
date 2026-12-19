@@ -71,7 +71,7 @@ def _build_tool_registry() -> ToolRegistry:
 
 
 def _build_mars() -> Mars:
-    if not settings.gemini_api_key:
+    if not settings.gemini_api_keys:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="MARS is not configured with a model API key.",
