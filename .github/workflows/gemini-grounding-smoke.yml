@@ -47,7 +47,7 @@ jobs:
               --stream=false \
               -o json \
               "Reply with exactly: MARS Gemini CLI connected."; then
-              echo "PASS: Gemini API CLI completed a live request."
+              echo "PASS: Gemini API CLI authenticated and retrieved live model metadata."
               exit 0
             fi
             echo "Credential slot $key_name could not complete the CLI smoke request; trying the next configured key."
