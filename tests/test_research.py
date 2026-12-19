@@ -532,7 +532,8 @@ def test_search_circuit_breaker_probe_failure_reopens_via_execute(monkeypatch) -
 
 
 def test_grounded_search_returns_normalized_source_links_and_queries(monkeypatch) -> None:
-    monkeypatch.setattr(research, "settings", type("SearchSettings", (), {"search_mode": "grounded"})())
+    search_settings = type("SearchSettings", (), {"search_mode": "grounded"})()
+    monkeypatch.setattr(research, "settings", search_settings)
     monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker())
     tool = WebSearchTool(
         searcher=lambda query, limit: (_ for _ in ()).throw(AssertionError("DDGS must not run")),
@@ -566,7 +567,13 @@ def test_auto_search_falls_back_to_ddgs_when_grounding_fails(monkeypatch, caplog
 
     def ddgs(query: str, limit: int):
         calls.append("ddgs")
-        return [{"title": "Fallback source", "href": "https://example.com/news", "body": "Fallback result"}]
+        return [
+            {
+                "title": "Fallback source",
+                "href": "https://example.com/news",
+                "body": "Fallback result",
+            }
+        ]
 
     result = WebSearchTool(searcher=ddgs, grounded_searcher=grounded).execute(
         {"query": "latest technology news"}
@@ -579,7 +586,8 @@ def test_auto_search_falls_back_to_ddgs_when_grounding_fails(monkeypatch, caplog
 
 
 def test_auto_search_falls_back_when_grounding_has_no_sources(monkeypatch) -> None:
-    monkeypatch.setattr(research.settings, "search_mode", "auto")
+    search_settings = type("SearchSettings", (), {"search_mode": "auto"})()
+    monkeypatch.setattr(research, "settings", search_settings)
     monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker())
     tool = WebSearchTool(
         searcher=lambda query, limit: [
