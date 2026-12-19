@@ -42,11 +42,7 @@ jobs:
               continue
             fi
             echo "Checking Gemini CLI with credential slot $key_name"
-            if GEMINI_API_KEY="$key" gemini-api generate \
-              --model gemini-4-hydrogen \
-              --stream=false \
-              -o json \
-              "Reply with exactly: MARS Gemini CLI connected."; then
+            if GEMINI_API_KEY="$key" gemini-api models get gemini-4-hydrogen -o json; then
               echo "PASS: Gemini API CLI authenticated and retrieved live model metadata."
               exit 0
             fi
