@@ -1,0 +1,56 @@
+name: Gemini Grounding Smoke Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gemini-grounding:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/gemini-grounded-search
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install MARS
+        run: python -m pip install -e .
+      - name: Make a real Gemini Google Search grounding request
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python - <<'PY'
+          import os
+          import sys
+          from urllib.parse import urlparse
+
+          if not os.environ.get("GEMINI_API_KEY"):
+              sys.exit("GEMINI_API_KEY repository secret is missing or empty.")
+
+          from mars.tools.research import _grounded_search
+
+          results, search_queries = _grounded_search(
+              "What is the official Python programming language website?",
+              5,
+          )
+          usable = [
+              item for item in results
+              if item.get("title") and item.get("url")
+              and urlparse(item["url"]).scheme in {"http", "https"}
+              and urlparse(item["url"]).netloc
+          ]
+          if not usable:
+              sys.exit("Gemini responded without usable Google Search grounding sources.")
+
+          print(f"PASS: Gemini returned {len(usable)} grounded source(s).")
+          for item in usable:
+              host = urlparse(item["url"]).netloc
+              print(f"- {item['title']} ({host})")
+          print(f"Grounded search queries reported: {len(search_queries)}")
+          PY
