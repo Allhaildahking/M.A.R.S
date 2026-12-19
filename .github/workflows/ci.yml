@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: ["main", "feat/twilio-conversation-relay"]
+    branches: ["main", "feat/twilio-conversation-relay", "feat/gemini-grounded-search"]
   pull_request:
   workflow_dispatch:
 
