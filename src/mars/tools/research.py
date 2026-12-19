@@ -360,6 +360,8 @@ def _is_retryable_gemini_error(error: Exception) -> bool:
             pass
 
     message = str(error).upper()
+    if any(marker in message for marker in ("MODEL_NOT_FOUND", "MODEL NOT FOUND")):
+        return True
     return any(
         marker in message
         for marker in (
@@ -424,6 +426,20 @@ def _grounded_search(query: str, limit: int) -> tuple[list[dict[str, Any]], list
                 )
             except Exception as error:
                 last_error = error
+                status = getattr(error, "code", None) or getattr(error, "status_code", None)
+                message = str(error).upper()
+                if status in {400, 401, 403} or any(
+                    marker in message
+                    for marker in ("API KEY NOT VALID", "API_KEY_INVALID", "UNAUTHENTICATED", "PERMISSION_DENIED")
+                ):
+                    logger.warning(
+                        "Gemini grounded search rejected credential key_slot=%d "
+                        "exception_type=%s status=%s; trying the next configured key",
+                        key_index,
+                        type(error).__name__,
+                        status,
+                    )
+                    break
                 if not _is_retryable_gemini_error(error):
                     raise
                 logger.warning(
@@ -432,7 +448,7 @@ def _grounded_search(query: str, limit: int) -> tuple[list[dict[str, Any]], list
                     key_index,
                     model,
                     type(error).__name__,
-                    getattr(error, "code", None) or getattr(error, "status_code", None),
+                    status,
                 )
                 continue
 
