@@ -390,7 +390,7 @@ export default function HomePage() {
   return (
     <main className="mars-app" data-theme={theme} data-mode={mode}>
       {historyOpen && <button className="sidebar-scrim" aria-label="Close history" onClick={() => setHistoryOpen(false)} />}
-      <aside className={historyOpen ? "sidebar mobile-open" : "sidebar"}>
+      <aside className={historyOpen ? "sidebar sidebar-open" : "sidebar"}>
         <button className="brand" onClick={newChat} aria-label="M.A.R.S. new chat">
           <span className="brand-mark">M</span><span>M.A.R.S.</span>
         </button>
@@ -419,6 +419,7 @@ export default function HomePage() {
             <span className="brand-mark">M</span><span>M.A.R.S.</span>
           </div>
           <div className="topbar-actions">
+            <button className="history-toggle desktop-history-toggle" onClick={() => setHistoryOpen(true)} aria-label="Open chat history" title="Chat history"><Icon name="menu" /></button>
             <button className="top-new-chat" onClick={newChat}><span aria-hidden="true"><Icon name="plus" /></span><span>New chat</span></button>
             <div className="mode-picker" role="group" aria-label="Choose response mode">
               <button className={mode === "standard" ? "mode-option selected" : "mode-option"} aria-pressed={mode === "standard"} onClick={() => setMode("standard")}>Standard</button>
@@ -486,20 +487,18 @@ export default function HomePage() {
             {voiceTranscript && <p className="voice-transcript" aria-live="polite">{voiceTranscript}</p>}
             {voiceError && <p className="voice-error" role="alert">{voiceError}</p>}
             <div className="composer-footer">
-              <span className="composer-hint">{mode === "standard" ? "Standard · clear answers" : "Dev · technical depth"} · Enter to send</span>
+              
               <div className="composer-actions">
                 <button className={voiceReplies ? "voice-replies active" : "voice-replies"} type="button" aria-label={voiceReplies ? "Disable spoken replies" : "Enable spoken replies"} aria-pressed={voiceReplies} disabled={!speechSupported} onClick={() => {
                   if (voiceReplies) { window.speechSynthesis?.cancel(); setSpeaking(false); }
                   setVoiceReplies(!voiceReplies);
-                }} title={voiceReplies ? "Turn spoken replies off" : "Read assistant replies aloud"}><Icon name={speaking ? "pause" : "volume"} /><span>{speaking ? "Speaking" : voiceReplies ? "Read on" : "Read"}</span></button>
+                }} title={voiceReplies ? "Turn spoken replies off" : "Read assistant replies aloud"}><Icon name={speaking ? "pause" : "volume"} /></button>
                 <button className={listening ? "voice-input active" : "voice-input"} type="button" aria-label={listening ? "Finish voice input" : "Start voice input"} title={voiceSupported ? "Speak a message" : "Voice input works in supported Chrome or Edge browsers"} disabled={!voiceSupported || sending} onClick={() => listening ? stopListening() : startListening()}><Icon name={listening ? "stop" : "mic"} /></button>
                 {listening && <button className="voice-cancel" type="button" onClick={cancelVoice} aria-label="Cancel voice input"><Icon name="x" /></button>}
                 <button className="send-button" type="submit" aria-label="Send message" disabled={!prompt.trim() || sending || (chatError?.kind === "429" && retrySeconds > 0)}>{sending ? <span className="send-loading">…</span> : <Icon name="arrow-up" />}</button>
               </div>
             </div>
           </form>
-          {!voiceSupported && <p className="voice-support-note">Voice input works in supported Chrome or Edge browsers.</p>}
-          {voiceSupported && !speechSupported && <p className="voice-support-note">Spoken replies aren't supported in this browser.</p>}
           <p className="disclaimer">M.A.R.S. can make mistakes. Check important information.</p>
         </div>
       </section>
