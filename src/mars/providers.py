@@ -235,6 +235,19 @@ class GeminiProvider:
         # Try the primary model with each configured credential before falling
         # back to a different model. A rejected key is skipped immediately.
         for key_index, client in enumerate(self.clients, start=1):
+            if key_index > 1:
+                key_attempt_budget = (
+                    deadline - time.perf_counter()
+                    if deadline is not None
+                    else timeout_seconds - (time.perf_counter() - generation_started)
+                )
+                if key_attempt_budget < MIN_GEMINI_TIMEOUT_SECONDS:
+                    logger.warning(
+                        "Gemini key rotation skipped request_id=%s remaining_budget_s=%.2f",
+                        request_id,
+                        max(0.0, key_attempt_budget),
+                    )
+                    break
             primary_started = time.perf_counter()
             try:
                 primary_config = config.model_copy(
