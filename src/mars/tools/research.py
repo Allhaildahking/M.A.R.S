@@ -22,9 +22,15 @@ from collections.abc import Callable
 from html.parser import HTMLParser
 from typing import Any
 
+from ..config import settings
 from .models import ToolPermission, ToolResult, ToolSpec
 
 logger = logging.getLogger(__name__)
+
+_DDGS_DEADLINE_SECONDS = 8.0
+_GROUNDED_DEADLINE_SECONDS = 12.0
+_AUTO_DEADLINE_SECONDS = 16.0
+_GROUNDED_HTTP_TIMEOUT_SECONDS = 9.0
 
 
 def _redact_search_error(message: str, query: str) -> str:
@@ -338,14 +344,78 @@ def _normalize_result_url(url: str) -> tuple[str, str] | None:
         return None
 
 
+def _grounded_search(query: str, limit: int) -> tuple[list[dict[str, Any]], list[str]]:
+    """Run a separate Gemini request with Google Search grounding only."""
+    if not settings.gemini_api_key:
+        raise RuntimeError("GEMINI_API_KEY is not configured for grounded search.")
+
+    from google import genai
+    from google.genai import types
+
+    client = genai.Client(
+        api_key=settings.gemini_api_key,
+        http_options=types.HttpOptions(
+            timeout=int(_GROUNDED_HTTP_TIMEOUT_SECONDS * 1000),
+            retry_options=types.HttpRetryOptions(attempts=1),
+        ),
+    )
+    response = client.models.generate_content(
+        model=settings.search_model,
+        contents=query,
+        config=types.GenerateContentConfig(
+            tools=[types.Tool(google_search=types.GoogleSearch())],
+            http_options=types.HttpOptions(
+                timeout=int(_GROUNDED_HTTP_TIMEOUT_SECONDS * 1000),
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        ),
+    )
+
+    candidate = (getattr(response, "candidates", None) or [None])[0]
+    metadata = getattr(candidate, "grounding_metadata", None) if candidate else None
+    if metadata is None:
+        return [], []
+
+    queries = list(getattr(metadata, "web_search_queries", None) or [])
+    snippets_by_index: dict[int, str] = {}
+    for support in getattr(metadata, "grounding_supports", None) or []:
+        segment = getattr(support, "segment", None)
+        segment_text = str(getattr(segment, "text", "") or "").strip()
+        for index in getattr(support, "grounding_chunk_indices", None) or []:
+            if segment_text:
+                snippets_by_index.setdefault(int(index), segment_text)
+
+    results: list[dict[str, Any]] = []
+    for index, chunk in enumerate(getattr(metadata, "grounding_chunks", None) or []):
+        web = getattr(chunk, "web", None)
+        if web is None:
+            continue
+        url = str(getattr(web, "uri", "") or "").strip()
+        title = str(getattr(web, "title", "") or "").strip()
+        if not url or not title:
+            continue
+        results.append({
+            "title": title,
+            "url": url,
+            "snippet": snippets_by_index.get(index, ""),
+        })
+        if len(results) >= limit:
+            break
+    return results, [str(item) for item in queries[:8]]
+
+
 class WebSearchTool:
-    """Search the public web and return source titles, snippets, and URLs."""
+    """Search the public web using DDGS or Gemini Google Search grounding."""
 
     def __init__(
         self,
         searcher: Callable[[str, int], list[dict[str, Any]]] | None = None,
+        grounded_searcher: Callable[
+            [str, int], tuple[list[dict[str, Any]], list[str]]
+        ] | None = None,
     ) -> None:
         self._searcher = searcher or self._default_search
+        self._grounded_searcher = grounded_searcher or _grounded_search
 
     @property
     def spec(self) -> ToolSpec:
@@ -387,6 +457,7 @@ class WebSearchTool:
             return ToolResult(success=False, error="query must contain 2 to 500 characters.")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 8:
             return ToolResult(success=False, error="max_results must be an integer from 1 to 8.")
+
         allowed, is_probe = _SEARCH_CIRCUIT_BREAKER.allow_search()
         if not allowed:
             logger.warning("Web search skipped because circuit breaker is open")
@@ -399,41 +470,80 @@ class WebSearchTool:
                 ),
             )
 
-        def run_search() -> list[dict[str, Any]]:
+        mode = settings.search_mode if settings.search_mode in {"ddgs", "grounded", "auto"} else "ddgs"
+        if mode != settings.search_mode:
+            logger.warning("Unknown MARS_SEARCH_MODE=%r; using ddgs", settings.search_mode)
+
+        def run_provider(
+            provider: str,
+        ) -> tuple[list[dict[str, Any]], list[str]]:
+            started = time.perf_counter()
             try:
-                return self._searcher(query.strip(), limit)
+                if provider == "grounded":
+                    raw, search_queries = self._grounded_searcher(query.strip(), limit)
+                else:
+                    raw = self._searcher(query.strip(), limit)
+                    search_queries = []
+                logger.info(
+                    "Web search path=%s duration_ms=%.1f source_count=%d",
+                    provider,
+                    (time.perf_counter() - started) * 1000,
+                    len(raw),
+                )
+                return raw, search_queries
             except Exception as provider_error:
                 redacted_message = _redact_search_error(
                     str(provider_error), query.strip()
                 )
                 logger.warning(
-                    "DDGS search raised exception (exception_type=%s, message=%s)",
+                    "Web search path=%s failed duration_ms=%.1f exception_type=%s message=%s",
+                    provider,
+                    (time.perf_counter() - started) * 1000,
                     type(provider_error).__name__,
                     redacted_message,
-                    exc_info=(
-                        type(provider_error),
-                        RuntimeError(redacted_message),
-                        provider_error.__traceback__,
-                    ),
                 )
                 raise
 
+        def run_search() -> tuple[list[dict[str, Any]], list[str], str]:
+            if mode == "ddgs":
+                raw, queries = run_provider("ddgs")
+                return raw, queries, "ddgs"
+            if mode == "grounded":
+                raw, queries = run_provider("grounded")
+                return raw, queries, "grounded"
+
+            try:
+                raw, queries = run_provider("grounded")
+                if raw:
+                    return raw, queries, "grounded"
+                logger.info("Grounded search returned no sources; falling back to ddgs")
+            except Exception:
+                logger.warning("Grounded search failed; falling back to ddgs")
+            raw, queries = run_provider("ddgs")
+            return raw, queries, "ddgs"
+
+        timeout = {
+            "ddgs": _DDGS_DEADLINE_SECONDS,
+            "grounded": _GROUNDED_DEADLINE_SECONDS,
+            "auto": _AUTO_DEADLINE_SECONDS,
+        }[mode]
         try:
             executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
             future = executor.submit(run_search)
             try:
-                raw_results = future.result(timeout=8.0)
+                raw_results, search_queries, provider = future.result(timeout=timeout)
             except concurrent.futures.TimeoutError as error:
                 future.cancel()
                 raise TimeoutError(
-                    "Web search exceeded its 8-second deadline."
+                    f"Web search exceeded its {timeout:.0f}-second deadline."
                 ) from error
             finally:
                 executor.shutdown(wait=False, cancel_futures=True)
+
             results = []
             seen_urls: set[str] = set()
             for item in raw_results:
-                url = str(item.get("href") or item.get("url") or "").strip()
+                url = str(item.get("href") or item.get("url") or item.get("uri") or "").strip()
                 title = str(item.get("title") or "").strip()
                 snippet = str(item.get("body") or item.get("snippet") or "").strip()
                 normalized = _normalize_result_url(url)
@@ -443,22 +553,53 @@ class WebSearchTool:
                 if canonical_url in seen_urls:
                     continue
                 seen_urls.add(canonical_url)
-                results.append(
-                    {
+                results.append({
+                    "source_id": f"S{len(results) + 1}",
+                    "title": title[:300],
+                    "url": canonical_url[:2000],
+                    "domain": domain[:253],
+                    "snippet": snippet[:1200],
+                })
+                if len(results) >= limit:
+                    break
+
+            if mode == "auto" and provider == "grounded" and not results:
+                logger.info("Grounded search sources were unusable; retrying with ddgs")
+                raw_results, search_queries, provider = run_provider("ddgs")
+                for item in raw_results:
+                    url = str(item.get("href") or item.get("url") or "").strip()
+                    title = str(item.get("title") or "").strip()
+                    snippet = str(item.get("body") or item.get("snippet") or "").strip()
+                    normalized = _normalize_result_url(url)
+                    if not normalized or not title:
+                        continue
+                    canonical_url, domain = normalized
+                    if canonical_url in seen_urls:
+                        continue
+                    seen_urls.add(canonical_url)
+                    results.append({
                         "source_id": f"S{len(results) + 1}",
                         "title": title[:300],
                         "url": canonical_url[:2000],
                         "domain": domain[:253],
                         "snippet": snippet[:1200],
-                    }
-                )
-                if len(results) >= limit:
-                    break
+                    })
+                    if len(results) >= limit:
+                        break
+
+            logger.info(
+                "Web search completed path=%s source_count=%d search_query_count=%d",
+                provider,
+                len(results),
+                len(search_queries),
+            )
             _SEARCH_CIRCUIT_BREAKER.record_success()
             return ToolResult(
                 success=True,
                 output={
                     "query": query.strip(),
+                    "provider": provider,
+                    "search_queries": search_queries,
                     "result_count": len(results),
                     "results": results,
                 },
