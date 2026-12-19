@@ -428,9 +428,14 @@ def _grounded_search(query: str, limit: int) -> tuple[list[dict[str, Any]], list
                 last_error = error
                 status = getattr(error, "code", None) or getattr(error, "status_code", None)
                 message = str(error).upper()
+                credential_markers = (
+                    "API KEY NOT VALID",
+                    "API_KEY_INVALID",
+                    "UNAUTHENTICATED",
+                    "PERMISSION_DENIED",
+                )
                 if status in {401, 403} or any(
-                    marker in message
-                    for marker in ("API KEY NOT VALID", "API_KEY_INVALID", "UNAUTHENTICATED", "PERMISSION_DENIED")
+                    marker in message for marker in credential_markers
                 ):
                     logger.warning(
                         "Gemini grounded search rejected credential key_slot=%d "
