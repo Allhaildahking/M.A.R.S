@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
       window.sessionStorage.setItem("mars.e2e.initialized", "1");
     }
   });
-  await page.route("**/api/health", (route) =>
+  await page.route("**/api/status", (route) =>
     route.fulfill({ json: { status: "ok", service: "mars-api" } }),
   );
 });
@@ -28,7 +28,7 @@ test("sends a message, restores chat history, reopens and deletes a chat", async
 
   await page.getByRole("button", { name: "New chat" }).first().click();
   await expect(page.getByRole("textbox", { name: "Message M.A.R.S." })).toBeEmpty();
-  await expect(page.getByText("What are we working on?")).toBeVisible();
+  await expect(page.getByText("What’s on your mind?")).toBeVisible();
 
   await page.reload();
   await page.locator(".history-open").filter({ hasText: "Remember the dark interface" }).click();
@@ -95,7 +95,7 @@ test("keeps a delayed reply in the chat that started the request", async ({ page
   await page.getByRole("button", { name: "Send message" }).click();
   await page.getByRole("button", { name: "New chat" }).first().click();
 
-  await expect(page.getByText("What are we working on?")).toBeVisible();
+  await expect(page.getByText("What’s on your mind?")).toBeVisible();
   await page.locator(".history-open").filter({ hasText: "First chat request" }).click();
   await expect(page.getByText("Reply belongs to the first chat.")).toBeVisible();
 });
