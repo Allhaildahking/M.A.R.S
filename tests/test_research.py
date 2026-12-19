@@ -532,7 +532,7 @@ def test_search_circuit_breaker_probe_failure_reopens_via_execute(monkeypatch) -
 
 
 def test_grounded_search_returns_normalized_source_links_and_queries(monkeypatch) -> None:
-    monkeypatch.setattr(research.settings, "search_mode", "grounded")
+    monkeypatch.setattr(research, "settings", type("SearchSettings", (), {"search_mode": "grounded"})())
     monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker())
     tool = WebSearchTool(
         searcher=lambda query, limit: (_ for _ in ()).throw(AssertionError("DDGS must not run")),
@@ -556,7 +556,7 @@ def test_grounded_search_returns_normalized_source_links_and_queries(monkeypatch
 
 
 def test_auto_search_falls_back_to_ddgs_when_grounding_fails(monkeypatch, caplog) -> None:
-    monkeypatch.setattr(research.settings, "search_mode", "auto")
+    monkeypatch.setattr(research, "settings", type("SearchSettings", (), {"search_mode": "auto"})())
     monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker())
     calls: list[str] = []
 
@@ -595,7 +595,7 @@ def test_auto_search_falls_back_when_grounding_has_no_sources(monkeypatch) -> No
 
 
 def test_ddgs_mode_preserves_existing_result_contract(monkeypatch) -> None:
-    monkeypatch.setattr(research.settings, "search_mode", "ddgs")
+    monkeypatch.setattr(research, "settings", type("SearchSettings", (), {"search_mode": "ddgs"})())
     monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker())
     result = WebSearchTool(
         searcher=lambda query, limit: [
