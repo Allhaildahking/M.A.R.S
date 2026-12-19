@@ -1,6 +1,6 @@
 # MARS
 
-MARS — Multifunctional Autonomous Reasoning System
+MARS — Multifunctional Autonomous Reasoning System.
 
 > **Project provenance:** Copyright (c) 2026 Destiny Growrich.  
 > **Provenance marker:** `MARS-DG-2026`  
