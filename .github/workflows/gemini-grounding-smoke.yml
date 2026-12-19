@@ -27,14 +27,22 @@ jobs:
       - name: Make a real Gemini Google Search grounding request
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
         run: |
           python - <<'PY'
           import os
           import sys
           from urllib.parse import urlparse
 
-          if not os.environ.get("GEMINI_API_KEY"):
-              sys.exit("GEMINI_API_KEY repository secret is missing or empty.")
+          configured_keys = [
+              os.environ.get("GEMINI_API_KEY"),
+              os.environ.get("GEMINI_API_KEY_2"),
+              os.environ.get("GEMINI_API_KEY_3"),
+          ]
+          if not any(configured_keys):
+              sys.exit("No Gemini API key repository secrets are configured.")
+          print(f"Configured Gemini key slots: {sum(bool(key) for key in configured_keys)}")
 
           from mars.tools.research import _grounded_search
 
