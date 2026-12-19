@@ -61,6 +61,7 @@ jobs:
         run: pip-audit
 
 
+  # Keep the CLI release pinned; upgrade only after the authenticated smoke test passes.
   gemini-api-cli:
     runs-on: ubuntu-latest
     steps:
