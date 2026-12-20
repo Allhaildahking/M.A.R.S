@@ -201,6 +201,25 @@ class Mars:
         deadline = request_started + CHAT_REQUEST_BUDGET_SECONDS
         request_id = request_id or (conversation_id[:8] if conversation_id else "no-conv")
         failed_tools: set[str] = set()
+        research_evidence: list[str] = []
+
+        def persist_conversation(response_text: str) -> None:
+            if conversation is None:
+                return
+            conversation.add(Message(role="user", content=message))
+            if research_evidence:
+                conversation.add(
+                    Message(
+                        role="assistant",
+                        content=(
+                            "Research evidence retained from earlier tool calls. "
+                            "Use it to answer follow-up questions without refetching "
+                            "the same pages unless newer information is requested:\\n"
+                            + "\\n".join(research_evidence)
+                        ),
+                    )
+                )
+            conversation.add(Message(role="assistant", content=response_text))
         for attempt in range(self.max_tool_rounds):
             remaining = deadline - time.perf_counter()
             final_attempt = remaining <= 0
@@ -234,9 +253,7 @@ class Mars:
             except Exception:
                 if final_attempt:
                     response_text = "I couldn't get live results in time."
-                    if conversation is not None:
-                        conversation.add(Message(role="user", content=message))
-                        conversation.add(Message(role="assistant", content=response_text))
+                    persist_conversation(response_text)
                     return response_text
                 if time.perf_counter() >= deadline:
                     messages.append(Message(
@@ -272,9 +289,7 @@ class Mars:
                             request_id,
                             (time.perf_counter() - final_started) * 1000,
                         )
-                    if conversation is not None:
-                        conversation.add(Message(role="user", content=message))
-                        conversation.add(Message(role="assistant", content=response_text))
+                    persist_conversation(response_text)
                     return response_text
                 raise
             finally:
@@ -292,15 +307,11 @@ class Mars:
                     turn.text if turn.text and not turn.tool_calls
                     else "I couldn't get live results in time."
                 )
-                if conversation is not None:
-                    conversation.add(Message(role="user", content=message))
-                    conversation.add(Message(role="assistant", content=response_text))
+                persist_conversation(response_text)
                 return response_text
 
             if not turn.tool_calls:
-                if conversation is not None:
-                    conversation.add(Message(role="user", content=message))
-                    conversation.add(Message(role="assistant", content=turn.text))
+                persist_conversation(turn.text)
                 return turn.text
             messages.append(
                 Message(
@@ -361,17 +372,15 @@ class Mars:
                         ),
                     )
                 )
-        if conversation is not None:
-            conversation.add(Message(role="user", content=message))
-            conversation.add(
-                Message(
-                    role="assistant",
-                    content=(
-                        "MARS stopped the tool loop after reaching its safety limit. "
-                        "The requested task may require another step."
-                    ),
-                )
-            )
+                if result.success and call.name in {"web_research", "web_fetch"}:
+                    evidence = json.dumps(result.output, ensure_ascii=False, default=str)
+                    research_evidence.append(
+                        f"Tool: {call.name}\\n{evidence[:12000]}"
+                    )
+        persist_conversation(
+            "MARS stopped the tool loop after reaching its safety limit. "
+            "The requested task may require another step."
+        )
         return (
             "MARS stopped the tool loop after reaching its safety limit. "
             "The requested task may require another step."

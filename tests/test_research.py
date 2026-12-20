@@ -153,6 +153,8 @@ def test_web_research_tools_register_as_read_only() -> None:
     assert specs["web_search"].permission == ToolPermission.READ
     assert specs["web_fetch"].permission == ToolPermission.READ
     assert specs["web_research"].permission == ToolPermission.READ
+    assert "Required for current events" in specs["web_research"].description
+    assert "use web_research" in specs["web_search"].description
 
 
 def test_web_search_requires_read_permission_through_registry() -> None:
@@ -582,7 +584,8 @@ def test_auto_search_falls_back_to_ddgs_when_grounding_fails(monkeypatch, caplog
     assert result.success
     assert calls == ["grounded", "ddgs"]
     assert result.output["results"][0]["title"] == "Fallback source"
-    assert "falling back to ddgs" in caplog.text
+    assert calls == ["grounded", "ddgs"]
+    assert "Grounded search failed; trying Tavily" in caplog.text
 
 
 def test_auto_search_falls_back_when_grounding_has_no_sources(monkeypatch) -> None:
