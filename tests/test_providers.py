@@ -395,7 +395,7 @@ def test_gemini_fallback_timeout_is_bounded_by_remaining_budget(caplog) -> None:
     )
 
     assert answer == "Fallback answer"
-    assert "Gemini fallback attempt request_id=trace123 duration_ms=" in caplog.text
+    assert "Gemini fallback attempt request_id=trace123 key_slot=1 duration_ms=" in caplog.text
     assert [call["model"] for call in client.models.calls] == [
         "primary-model",
         "fallback-model",
@@ -450,3 +450,104 @@ def test_gemini_calls_on_same_provider_run_concurrently() -> None:
         10_000,
     ]
     assert all(call["config"].http_options.timeout >= 10_000 for call in calls)
+
+
+
+def test_gemini_provider_rotates_to_next_key_after_quota_failure(monkeypatch) -> None:
+    import mars.providers as providers
+
+    class QuotaError(Exception):
+        code = 429
+
+    outcomes = {
+        "key-one": [QuotaError("quota exhausted")],
+        "key-two": ["Answer from second key"],
+    }
+    calls: list[tuple[str, str]] = []
+
+    class KeyedModels:
+        def __init__(self, key: str) -> None:
+            self.key = key
+
+        def generate_content(self, **kwargs: object) -> object:
+            calls.append((self.key, str(kwargs["model"])))
+            outcome = outcomes[self.key].pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return SimpleNamespace(text=outcome, candidates=[])
+
+    class KeyedClient:
+        def __init__(self, *, api_key: str, http_options: object) -> None:
+            self.models = KeyedModels(api_key)
+
+    monkeypatch.setattr(
+        providers,
+        "settings",
+        SimpleNamespace(
+            gemini_api_keys=("key-one", "key-two"),
+            gemini_api_key=None,
+            gemini_model="primary-model",
+            gemini_fallback_model="fallback-model",
+        ),
+    )
+    monkeypatch.setattr(providers.genai, "Client", KeyedClient)
+
+    provider = GeminiProvider(model="primary-model", fallback_model="fallback-model")
+    answer = provider.generate([Message(role="user", content="Hello.")])
+
+    assert answer == "Answer from second key"
+    assert calls == [
+        ("key-one", "primary-model"),
+        ("key-two", "primary-model"),
+    ]
+
+
+def test_gemini_provider_skips_rejected_key_without_trying_its_fallback_model(
+    monkeypatch,
+) -> None:
+    import mars.providers as providers
+
+    class InvalidKeyError(Exception):
+        code = 401
+
+    outcomes = {
+        "key-one": [InvalidKeyError("API key not valid")],
+        "key-two": ["Answer from second key"],
+    }
+    calls: list[tuple[str, str]] = []
+
+    class KeyedModels:
+        def __init__(self, key: str) -> None:
+            self.key = key
+
+        def generate_content(self, **kwargs: object) -> object:
+            calls.append((self.key, str(kwargs["model"])))
+            outcome = outcomes[self.key].pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return SimpleNamespace(text=outcome, candidates=[])
+
+    class KeyedClient:
+        def __init__(self, *, api_key: str, http_options: object) -> None:
+            self.models = KeyedModels(api_key)
+
+    monkeypatch.setattr(
+        providers,
+        "settings",
+        SimpleNamespace(
+            gemini_api_keys=("key-one", "key-two"),
+            gemini_api_key=None,
+            gemini_model="primary-model",
+            gemini_fallback_model="fallback-model",
+        ),
+    )
+    monkeypatch.setattr(providers.genai, "Client", KeyedClient)
+
+    provider = GeminiProvider(model="primary-model", fallback_model="fallback-model")
+    answer = provider.generate([Message(role="user", content="Hello.")])
+
+    assert answer == "Answer from second key"
+    assert calls == [
+        ("key-one", "primary-model"),
+        ("key-two", "primary-model"),
+    ]

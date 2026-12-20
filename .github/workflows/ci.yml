@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: ["main", "feat/twilio-conversation-relay"]
+    branches: ["main", "feat/twilio-conversation-relay", "feat/gemini-grounded-search"]
   pull_request:
   workflow_dispatch:
 
@@ -59,3 +59,16 @@ jobs:
         run: python -m pip install -e . "pip-audit>=2.7"
       - name: Audit installed dependencies
         run: pip-audit
+
+
+  # Keep the CLI release pinned; upgrade only after the authenticated smoke test passes.
+  gemini-api-cli:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install pinned Gemini API CLI
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/google-gemini/gemini-api-cli/main/scripts/install.sh | GEMINI_VERSION=v0.7.0 bash
+      - name: Verify CLI installation and offline command schema
+        run: |
+          gemini-api version
+          gemini-api generate --dry-run "M.A.R.S. Gemini CLI CI integration check."

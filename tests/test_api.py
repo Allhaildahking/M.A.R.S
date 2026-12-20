@@ -350,3 +350,24 @@ def test_chat_returns_503_and_logs_failed_request_completion(caplog) -> None:
     }
     assert "MARS chat completed request_id=" in caplog.text
     assert "error_type=GeminiProviderError" in caplog.text
+
+
+
+def test_default_runtime_accepts_a_secondary_gemini_key(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    import mars.api as api
+
+    monkeypatch.setattr(
+        api,
+        "settings",
+        SimpleNamespace(
+            gemini_api_keys=("secondary-key",),
+            conversation_db_path=None,
+        ),
+    )
+    monkeypatch.setattr(api, "GeminiProvider", EchoProvider)
+
+    engine = api._build_mars()
+
+    assert isinstance(engine.provider, EchoProvider)

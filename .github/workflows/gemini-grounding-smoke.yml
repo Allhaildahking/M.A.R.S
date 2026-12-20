@@ -1,0 +1,94 @@
+name: Gemini Grounding Smoke Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/gemini-grounded-search
+
+permissions:
+  contents: read
+
+jobs:
+  gemini-grounding:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/gemini-grounded-search
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install MARS
+        run: python -m pip install -e .
+      - name: Install pinned Gemini API CLI
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/google-gemini/gemini-api-cli/main/scripts/install.sh | GEMINI_VERSION=v0.7.0 bash
+          gemini-api version
+      - name: Verify Gemini API through the CLI
+        continue-on-error: true
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+        shell: bash
+        run: |
+          set +x
+          for key_name in GEMINI_API_KEY GEMINI_API_KEY_2 GEMINI_API_KEY_3; do
+            key="${!key_name:-}"
+            if [[ -z "$key" ]]; then
+              continue
+            fi
+            echo "Checking Gemini CLI with credential slot $key_name"
+            if GEMINI_API_KEY="$key" gemini-api models get gemini-4-hydrogen -o json; then
+              echo "PASS: Gemini API CLI authenticated and retrieved live model metadata."
+              exit 0
+            fi
+            echo "Credential slot $key_name could not complete the CLI smoke request; trying the next configured key."
+          done
+          echo "No configured Gemini key completed the CLI smoke request."
+          exit 1
+      - name: Make a real Gemini Google Search grounding request
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+        run: |
+          python - <<'PY'
+          import os
+          import sys
+          from urllib.parse import urlparse
+
+          configured_keys = [
+              os.environ.get("GEMINI_API_KEY"),
+              os.environ.get("GEMINI_API_KEY_2"),
+              os.environ.get("GEMINI_API_KEY_3"),
+          ]
+          if not any(configured_keys):
+              sys.exit("No Gemini API key repository secrets are configured.")
+          print(f"Configured Gemini key slots: {sum(bool(key) for key in configured_keys)}")
+
+          from mars.tools.research import _grounded_search
+
+          results, search_queries = _grounded_search(
+              "What is the official Python programming language website?",
+              5,
+          )
+          usable = [
+              item for item in results
+              if item.get("title") and item.get("url")
+              and urlparse(item["url"]).scheme in {"http", "https"}
+              and urlparse(item["url"]).netloc
+          ]
+          if not usable:
+              sys.exit("Gemini responded without usable Google Search grounding sources.")
+
+          print(f"PASS: Gemini returned {len(usable)} grounded source(s).")
+          for item in usable:
+              host = urlparse(item["url"]).netloc
+              print(f"- {item['title']} ({host})")
+          print(f"Grounded search queries reported: {len(search_queries)}")
+          PY

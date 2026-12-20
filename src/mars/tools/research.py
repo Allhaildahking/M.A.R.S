@@ -22,9 +22,15 @@ from collections.abc import Callable
 from html.parser import HTMLParser
 from typing import Any
 
+from ..config import settings
 from .models import ToolPermission, ToolResult, ToolSpec
 
 logger = logging.getLogger(__name__)
+
+_DDGS_DEADLINE_SECONDS = 8.0
+_GROUNDED_DEADLINE_SECONDS = 12.0
+_AUTO_DEADLINE_SECONDS = 30.0
+_GROUNDED_HTTP_TIMEOUT_SECONDS = 9.0
 
 
 def _redact_search_error(message: str, query: str) -> str:
@@ -338,14 +344,228 @@ def _normalize_result_url(url: str) -> tuple[str, str] | None:
         return None
 
 
+def _tavily_search(query: str, limit: int) -> tuple[list[dict[str, Any]], str | None]:
+    """Search with Tavily and return source evidence plus its optional synthesized answer."""
+    api_key = getattr(settings, "tavily_api_key", None)
+    if not api_key:
+        raise RuntimeError("Tavily is not configured.")
+
+    import json
+
+    payload = json.dumps({
+        "api_key": api_key,
+        "query": query,
+        "search_depth": "basic",
+        "max_results": limit,
+        "include_answer": True,
+        "include_raw_content": False,
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        "https://api.tavily.com/search",
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "MARSResearch/0.1",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=9.0) as response:
+            data = json.loads(response.read(1_000_001).decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, UnicodeDecodeError, ValueError) as error:
+        raise RuntimeError("Tavily search request failed.") from error
+
+    if not isinstance(data, dict):
+        raise RuntimeError("Tavily returned an invalid response.")
+    raw_results = data.get("results")
+    if not isinstance(raw_results, list):
+        raise RuntimeError("Tavily response did not contain a results list.")
+
+    results: list[dict[str, Any]] = []
+    for item in raw_results[:limit]:
+        if not isinstance(item, dict):
+            continue
+        results.append({
+            "title": item.get("title") or "",
+            "url": item.get("url") or "",
+            "snippet": item.get("content") or "",
+        })
+    answer = data.get("answer")
+    clean_answer = answer.strip()[:4000] if isinstance(answer, str) and answer.strip() else None
+    return results, clean_answer
+
+
+def _is_retryable_gemini_error(error: Exception) -> bool:
+    """Retry another key/model only for quota, transient, or availability failures."""
+    status_values = (
+        getattr(error, "code", None),
+        getattr(error, "status_code", None),
+        getattr(error, "status", None),
+    )
+    retryable_statuses = {429, 500, 502, 503, 504}
+    for value in status_values:
+        try:
+            if int(value) in retryable_statuses:
+                return True
+        except (TypeError, ValueError):
+            pass
+
+    message = str(error).upper()
+    if any(marker in message for marker in ("MODEL_NOT_FOUND", "MODEL NOT FOUND")):
+        return True
+    return any(
+        marker in message
+        for marker in (
+            "RESOURCE_EXHAUSTED",
+            "TOO MANY REQUESTS",
+            "RATE LIMIT",
+            "UNAVAILABLE",
+            "DEADLINE_EXCEEDED",
+            "INTERNAL SERVER ERROR",
+            "SERVICE UNAVAILABLE",
+            "GATEWAY TIMEOUT",
+        )
+    )
+
+
+def _grounded_search(query: str, limit: int) -> tuple[list[dict[str, Any]], list[str]]:
+    """Run Gemini Google Search grounding with ordered key/model fallback."""
+    api_keys = getattr(settings, "gemini_api_keys", ())
+    if not api_keys:
+        # Compatibility with lightweight settings objects and older deployments.
+        api_keys = tuple(
+            key for key in (
+                getattr(settings, "gemini_api_key", None),
+                getattr(settings, "gemini_api_key_2", None),
+                getattr(settings, "gemini_api_key_3", None),
+            ) if key
+        )
+    models = getattr(settings, "gemini_search_models", ())
+    if not models:
+        models = tuple(
+            model for model in (
+                getattr(settings, "search_model", None),
+                getattr(settings, "gemini_fallback_model", None),
+            ) if model
+        )
+    if not api_keys:
+        raise RuntimeError("No Gemini API keys are configured for grounded search.")
+    if not models:
+        raise RuntimeError("No Gemini search models are configured.")
+
+    from google import genai
+    from google.genai import types
+
+    http_options = types.HttpOptions(
+        timeout=int(_GROUNDED_HTTP_TIMEOUT_SECONDS * 1000),
+        retry_options=types.HttpRetryOptions(attempts=1),
+    )
+    last_error: Exception | None = None
+    attempts = 0
+    for key_index, api_key in enumerate(api_keys, start=1):
+        for model in models:
+            attempts += 1
+            client = genai.Client(api_key=api_key, http_options=http_options)
+            try:
+                response = client.models.generate_content(
+                    model=model,
+                    contents=query,
+                    config=types.GenerateContentConfig(
+                        tools=[types.Tool(google_search=types.GoogleSearch())],
+                        http_options=http_options,
+                    ),
+                )
+            except Exception as error:
+                last_error = error
+                status = getattr(error, "code", None) or getattr(error, "status_code", None)
+                message = str(error).upper()
+                credential_markers = (
+                    "API KEY NOT VALID",
+                    "API_KEY_INVALID",
+                    "UNAUTHENTICATED",
+                    "PERMISSION_DENIED",
+                )
+                if status in {401, 403} or any(
+                    marker in message for marker in credential_markers
+                ):
+                    logger.warning(
+                        "Gemini grounded search rejected credential key_slot=%d "
+                        "exception_type=%s status=%s; trying the next configured key",
+                        key_index,
+                        type(error).__name__,
+                        status,
+                    )
+                    break
+                if not _is_retryable_gemini_error(error):
+                    raise
+                logger.warning(
+                    "Gemini grounded search retryable failure key_slot=%d model=%s "
+                    "exception_type=%s status=%s",
+                    key_index,
+                    model,
+                    type(error).__name__,
+                    status,
+                )
+                # A 429 / RESOURCE_EXHAUSTED response is usually project-scoped,
+                # so another model on this same key is unlikely to recover.
+                if (
+                    status == 429
+                    or "RESOURCE_EXHAUSTED" in message
+                    or "TOO MANY REQUESTS" in message
+                ):
+                    break
+                continue
+
+            candidate = (getattr(response, "candidates", None) or [None])[0]
+            metadata = getattr(candidate, "grounding_metadata", None) if candidate else None
+            if metadata is None:
+                return [], []
+
+            queries = list(getattr(metadata, "web_search_queries", None) or [])
+            snippets_by_index: dict[int, str] = {}
+            for support in getattr(metadata, "grounding_supports", None) or []:
+                segment = getattr(support, "segment", None)
+                segment_text = str(getattr(segment, "text", "") or "").strip()
+                for index in getattr(support, "grounding_chunk_indices", None) or []:
+                    if segment_text:
+                        snippets_by_index.setdefault(int(index), segment_text)
+
+            results: list[dict[str, Any]] = []
+            for index, chunk in enumerate(getattr(metadata, "grounding_chunks", None) or []):
+                web = getattr(chunk, "web", None)
+                if web is None:
+                    continue
+                url = str(getattr(web, "uri", "") or "").strip()
+                title = str(getattr(web, "title", "") or "").strip()
+                if not url or not title:
+                    continue
+                results.append({
+                    "title": title,
+                    "url": url,
+                    "snippet": snippets_by_index.get(index, ""),
+                })
+                if len(results) >= limit:
+                    break
+            return results, [str(item) for item in queries[:8]]
+
+    raise RuntimeError(
+        f"Gemini grounded search exhausted {attempts} configured key/model combinations."
+    ) from last_error
+
+
 class WebSearchTool:
-    """Search the public web and return source titles, snippets, and URLs."""
+    """Search the public web using Gemini grounding, Tavily, or DDGS."""
 
     def __init__(
         self,
         searcher: Callable[[str, int], list[dict[str, Any]]] | None = None,
+        grounded_searcher: Callable[
+            [str, int], tuple[list[dict[str, Any]], list[str]]
+        ] | None = None,
     ) -> None:
         self._searcher = searcher or self._default_search
+        self._grounded_searcher = grounded_searcher or _grounded_search
 
     @property
     def spec(self) -> ToolSpec:
@@ -387,6 +607,7 @@ class WebSearchTool:
             return ToolResult(success=False, error="query must contain 2 to 500 characters.")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 8:
             return ToolResult(success=False, error="max_results must be an integer from 1 to 8.")
+
         allowed, is_probe = _SEARCH_CIRCUIT_BREAKER.allow_search()
         if not allowed:
             logger.warning("Web search skipped because circuit breaker is open")
@@ -399,41 +620,104 @@ class WebSearchTool:
                 ),
             )
 
-        def run_search() -> list[dict[str, Any]]:
+        mode = (
+            settings.search_mode
+            if settings.search_mode in {"ddgs", "grounded", "tavily", "auto"}
+            else "ddgs"
+        )
+        if mode != settings.search_mode:
+            logger.warning("Unknown MARS_SEARCH_MODE=%r; using ddgs", settings.search_mode)
+
+        provider_answer: str | None = None
+
+        def run_provider(
+            provider: str,
+        ) -> tuple[list[dict[str, Any]], list[str]]:
+            nonlocal provider_answer
+            started = time.perf_counter()
             try:
-                return self._searcher(query.strip(), limit)
+                if provider == "grounded":
+                    raw, search_queries = self._grounded_searcher(query.strip(), limit)
+                elif provider == "tavily":
+                    raw, provider_answer = _tavily_search(query.strip(), limit)
+                    search_queries = []
+                else:
+                    raw = self._searcher(query.strip(), limit)
+                    search_queries = []
+                logger.info(
+                    "Web search path=%s duration_ms=%.1f source_count=%d",
+                    provider,
+                    (time.perf_counter() - started) * 1000,
+                    len(raw),
+                )
+                return raw, search_queries
             except Exception as provider_error:
                 redacted_message = _redact_search_error(
                     str(provider_error), query.strip()
                 )
                 logger.warning(
-                    "DDGS search raised exception (exception_type=%s, message=%s)",
+                    "Web search path=%s failed duration_ms=%.1f exception_type=%s message=%s",
+                    provider,
+                    (time.perf_counter() - started) * 1000,
                     type(provider_error).__name__,
                     redacted_message,
-                    exc_info=(
-                        type(provider_error),
-                        RuntimeError(redacted_message),
-                        provider_error.__traceback__,
-                    ),
                 )
                 raise
 
+        def run_search() -> tuple[list[dict[str, Any]], list[str], str]:
+            if mode == "ddgs":
+                raw, queries = run_provider("ddgs")
+                return raw, queries, "ddgs"
+            if mode == "grounded":
+                raw, queries = run_provider("grounded")
+                return raw, queries, "grounded"
+            if mode == "tavily":
+                raw, queries = run_provider("tavily")
+                return raw, queries, "tavily"
+
+            try:
+                raw, queries = run_provider("grounded")
+                if raw:
+                    return raw, queries, "grounded"
+                logger.info("Grounded search returned no sources; trying Tavily")
+            except Exception:
+                logger.warning("Grounded search failed; trying Tavily")
+
+            if getattr(settings, "tavily_api_key", None):
+                try:
+                    raw, queries = run_provider("tavily")
+                    if raw:
+                        return raw, queries, "tavily"
+                    logger.info("Tavily returned no sources; falling back to ddgs")
+                except Exception:
+                    logger.warning("Tavily search failed; falling back to ddgs")
+
+            raw, queries = run_provider("ddgs")
+            return raw, queries, "ddgs"
+
+        timeout = {
+            "ddgs": _DDGS_DEADLINE_SECONDS,
+            "grounded": _GROUNDED_DEADLINE_SECONDS,
+            "tavily": _GROUNDED_DEADLINE_SECONDS,
+            "auto": _AUTO_DEADLINE_SECONDS,
+        }[mode]
         try:
             executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
             future = executor.submit(run_search)
             try:
-                raw_results = future.result(timeout=8.0)
+                raw_results, search_queries, provider = future.result(timeout=timeout)
             except concurrent.futures.TimeoutError as error:
                 future.cancel()
                 raise TimeoutError(
-                    "Web search exceeded its 8-second deadline."
+                    f"Web search exceeded its {timeout:.0f}-second deadline."
                 ) from error
             finally:
                 executor.shutdown(wait=False, cancel_futures=True)
+
             results = []
             seen_urls: set[str] = set()
             for item in raw_results:
-                url = str(item.get("href") or item.get("url") or "").strip()
+                url = str(item.get("href") or item.get("url") or item.get("uri") or "").strip()
                 title = str(item.get("title") or "").strip()
                 snippet = str(item.get("body") or item.get("snippet") or "").strip()
                 normalized = _normalize_result_url(url)
@@ -443,26 +727,68 @@ class WebSearchTool:
                 if canonical_url in seen_urls:
                     continue
                 seen_urls.add(canonical_url)
-                results.append(
-                    {
+                results.append({
+                    "source_id": f"S{len(results) + 1}",
+                    "title": title[:300],
+                    "url": canonical_url[:2000],
+                    "domain": domain[:253],
+                    "snippet": snippet[:1200],
+                })
+                if len(results) >= limit:
+                    break
+
+            if mode == "auto" and provider in {"grounded", "tavily"} and not results:
+                if provider == "grounded" and getattr(settings, "tavily_api_key", None):
+                    logger.info("Grounded search sources were unusable; retrying with Tavily")
+                    try:
+                        raw_results, search_queries, provider = run_provider("tavily")
+                    except Exception:
+                        logger.warning("Tavily search failed; falling back to ddgs")
+                        raw_results, search_queries, provider = run_provider("ddgs")
+                else:
+                    logger.info("%s search sources were unusable; falling back to ddgs", provider)
+                    raw_results, search_queries, provider = run_provider("ddgs")
+                for item in raw_results:
+                    url = str(item.get("href") or item.get("url") or item.get("uri") or "").strip()
+                    title = str(item.get("title") or "").strip()
+                    snippet = str(item.get("body") or item.get("snippet") or "").strip()
+                    normalized = _normalize_result_url(url)
+                    if not normalized or not title:
+                        continue
+                    canonical_url, domain = normalized
+                    if canonical_url in seen_urls:
+                        continue
+                    seen_urls.add(canonical_url)
+                    results.append({
                         "source_id": f"S{len(results) + 1}",
                         "title": title[:300],
                         "url": canonical_url[:2000],
                         "domain": domain[:253],
                         "snippet": snippet[:1200],
-                    }
-                )
-                if len(results) >= limit:
-                    break
-            _SEARCH_CIRCUIT_BREAKER.record_success()
-            return ToolResult(
-                success=True,
-                output={
-                    "query": query.strip(),
-                    "result_count": len(results),
-                    "results": results,
-                },
+                    })
+                    if len(results) >= limit:
+                        break
+
+            logger.info(
+                "Web search completed path=%s source_count=%d search_query_count=%d",
+                provider,
+                len(results),
+                len(search_queries),
             )
+            _SEARCH_CIRCUIT_BREAKER.record_success()
+            output = {
+                "query": query.strip(),
+                "result_count": len(results),
+                "results": results,
+            }
+            if provider in {"grounded", "tavily"}:
+                output["provider"] = provider
+            if provider == "grounded":
+                output["search_queries"] = search_queries
+            if provider == "tavily" and provider_answer:
+                # This is evidence for the model, not a user-facing final answer.
+                output["search_answer"] = provider_answer
+            return ToolResult(success=True, output=output)
         except Exception as error:
             _SEARCH_CIRCUIT_BREAKER.record_failure(is_probe=is_probe)
             errno = getattr(error, "errno", None)

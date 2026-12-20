@@ -528,3 +528,263 @@ def test_search_circuit_breaker_probe_failure_reopens_via_execute(monkeypatch) -
     assert len(calls) == 4
     assert tool.execute({"query": "normal after reset"}).success
     assert len(calls) == 5
+
+
+
+def test_grounded_search_returns_normalized_source_links_and_queries(monkeypatch) -> None:
+    search_settings = type("SearchSettings", (), {"search_mode": "grounded"})()
+    monkeypatch.setattr(research, "settings", search_settings)
+    monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker())
+    tool = WebSearchTool(
+        searcher=lambda query, limit: (_ for _ in ()).throw(AssertionError("DDGS must not run")),
+        grounded_searcher=lambda query, limit: (
+            [{
+                "title": "Official Gemini docs",
+                "url": "https://ai.google.dev/gemini-api/docs/google-search?utm_source=test",
+                "snippet": "Grounding documentation",
+            }],
+            ["Gemini Google Search grounding"],
+        ),
+    )
+
+    result = tool.execute({"query": "Gemini search grounding"})
+
+    assert result.success
+    assert result.output["provider"] == "grounded"
+    assert result.output["search_queries"] == ["Gemini Google Search grounding"]
+    assert result.output["results"][0]["url"] == "https://ai.google.dev/gemini-api/docs/google-search"
+    assert result.output["results"][0]["domain"] == "ai.google.dev"
+
+
+def test_auto_search_falls_back_to_ddgs_when_grounding_fails(monkeypatch, caplog) -> None:
+    monkeypatch.setattr(research, "settings", type("SearchSettings", (), {"search_mode": "auto"})())
+    monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker())
+    calls: list[str] = []
+
+    def grounded(query: str, limit: int):
+        calls.append("grounded")
+        raise RuntimeError("Gemini unavailable")
+
+    def ddgs(query: str, limit: int):
+        calls.append("ddgs")
+        return [
+            {
+                "title": "Fallback source",
+                "href": "https://example.com/news",
+                "body": "Fallback result",
+            }
+        ]
+
+    result = WebSearchTool(searcher=ddgs, grounded_searcher=grounded).execute(
+        {"query": "latest technology news"}
+    )
+
+    assert result.success
+    assert calls == ["grounded", "ddgs"]
+    assert result.output["results"][0]["title"] == "Fallback source"
+    assert "falling back to ddgs" in caplog.text
+
+
+def test_auto_search_falls_back_when_grounding_has_no_sources(monkeypatch) -> None:
+    search_settings = type("SearchSettings", (), {"search_mode": "auto"})()
+    monkeypatch.setattr(research, "settings", search_settings)
+    monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker())
+    tool = WebSearchTool(
+        searcher=lambda query, limit: [
+            {"title": "DDGS result", "href": "https://example.org/story", "body": "Found"}
+        ],
+        grounded_searcher=lambda query, limit: ([], ["query issued"]),
+    )
+
+    result = tool.execute({"query": "current events"})
+
+    assert result.success
+    assert result.output["results"][0]["title"] == "DDGS result"
+
+
+def test_ddgs_mode_preserves_existing_result_contract(monkeypatch) -> None:
+    monkeypatch.setattr(research, "settings", type("SearchSettings", (), {"search_mode": "ddgs"})())
+    monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker())
+    result = WebSearchTool(
+        searcher=lambda query, limit: [
+            {"title": "Existing result", "href": "https://example.net/"}
+        ],
+        grounded_searcher=lambda query, limit: (_ for _ in ()).throw(
+            AssertionError("Grounding must not run in ddgs mode")
+        ),
+    ).execute({"query": "existing behavior"})
+
+    assert result.success
+    assert set(result.output) == {"query", "result_count", "results"}
+
+
+
+def test_gemini_retry_classifier_only_retries_transient_and_quota_errors() -> None:
+    assert research._is_retryable_gemini_error(RuntimeError("RESOURCE_EXHAUSTED"))
+    assert research._is_retryable_gemini_error(RuntimeError("503 Service Unavailable"))
+    assert not research._is_retryable_gemini_error(RuntimeError("401 API key not valid"))
+    assert not research._is_retryable_gemini_error(RuntimeError("400 invalid argument"))
+
+
+def test_grounded_search_rotates_keys_after_retryable_model_failures(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    import google.genai
+
+    monkeypatch.setattr(
+        research,
+        "settings",
+        SimpleNamespace(
+            gemini_api_keys=("key-one", "key-two"),
+            gemini_search_models=("model-primary", "model-fallback"),
+        ),
+    )
+    calls: list[tuple[str, str]] = []
+
+    class FakeModels:
+        def __init__(self, key: str) -> None:
+            self.key = key
+
+        def generate_content(self, *, model, contents, config):
+            calls.append((self.key, model))
+            if self.key == "key-one":
+                raise RuntimeError("429 RESOURCE_EXHAUSTED")
+            return SimpleNamespace(candidates=[])
+
+    class FakeClient:
+        def __init__(self, *, api_key, http_options):
+            self.models = FakeModels(api_key)
+
+    monkeypatch.setattr(google.genai, "Client", FakeClient)
+
+    results, queries = research._grounded_search("test query", 3)
+
+    assert results == []
+    assert queries == []
+    # A project-level quota error skips the remaining models on that key.
+    assert calls == [
+        ("key-one", "model-primary"),
+        ("key-two", "model-primary"),
+    ]
+
+
+def test_grounded_search_skips_invalid_key_and_tries_next_credential(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    import google.genai
+
+    monkeypatch.setattr(
+        research,
+        "settings",
+        SimpleNamespace(
+            gemini_api_keys=("key-one", "key-two"),
+            gemini_search_models=("model-primary", "model-fallback"),
+        ),
+    )
+    calls: list[str] = []
+
+    class FakeModels:
+        def __init__(self, key: str) -> None:
+            self.key = key
+
+        def generate_content(self, *, model, contents, config):
+            calls.append((self.key, model))
+            if self.key == "key-one":
+                raise RuntimeError("401 API key not valid")
+            return SimpleNamespace(candidates=[])
+
+    class FakeClient:
+        def __init__(self, *, api_key, http_options):
+            self.models = FakeModels(api_key)
+
+    monkeypatch.setattr(google.genai, "Client", FakeClient)
+
+    results, queries = research._grounded_search("test query", 3)
+
+    assert results == []
+    assert queries == []
+    # A rejected credential is skipped; do not waste attempts on its other models.
+    assert calls == [("key-one", "model-primary"), ("key-two", "model-primary")]
+
+
+
+def test_auto_search_uses_tavily_after_grounding_failure(monkeypatch) -> None:
+    monkeypatch.setattr(
+        research,
+        "settings",
+        type("SearchSettings", (), {"search_mode": "auto", "tavily_api_key": "test-key"})(),
+    )
+    monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker())
+    calls: list[str] = []
+
+    def grounded(query: str, limit: int):
+        calls.append("grounded")
+        raise RuntimeError("Gemini quota exhausted")
+
+    def tavily(query: str, limit: int):
+        calls.append("tavily")
+        return ([{
+            "title": "Tavily source",
+            "url": "https://example.com/tavily",
+            "snippet": "Source evidence",
+        }], "A concise synthesized research answer.")
+
+    def ddgs(query: str, limit: int):
+        calls.append("ddgs")
+        raise AssertionError("DDGS should not run after successful Tavily search")
+
+    monkeypatch.setattr(research, "_tavily_search", tavily)
+    result = WebSearchTool(searcher=ddgs, grounded_searcher=grounded).execute(
+        {"query": "research topic"}
+    )
+
+    assert result.success
+    assert calls == ["grounded", "tavily"]
+    assert result.output["provider"] == "tavily"
+    assert result.output["search_answer"] == "A concise synthesized research answer."
+    assert result.output["results"][0]["snippet"] == "Source evidence"
+
+
+def test_auto_search_uses_ddgs_when_tavily_fails(monkeypatch) -> None:
+    monkeypatch.setattr(
+        research,
+        "settings",
+        type("SearchSettings", (), {"search_mode": "auto", "tavily_api_key": "test-key"})(),
+    )
+    monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker())
+    calls: list[str] = []
+
+    def grounded(query: str, limit: int):
+        calls.append("grounded")
+        raise RuntimeError("Gemini quota exhausted")
+
+    def tavily(query: str, limit: int):
+        calls.append("tavily")
+        raise RuntimeError("Tavily unavailable")
+
+    def ddgs(query: str, limit: int):
+        calls.append("ddgs")
+        return [{"title": "DDGS fallback", "href": "https://example.org/fallback"}]
+
+    monkeypatch.setattr(research, "_tavily_search", tavily)
+    result = WebSearchTool(searcher=ddgs, grounded_searcher=grounded).execute(
+        {"query": "research topic"}
+    )
+
+    assert result.success
+    assert calls == ["grounded", "tavily", "ddgs"]
+    assert result.output["results"][0]["title"] == "DDGS fallback"
+
+
+def test_tavily_mode_requires_a_configured_key(monkeypatch) -> None:
+    monkeypatch.setattr(
+        research,
+        "settings",
+        type("SearchSettings", (), {"search_mode": "tavily", "tavily_api_key": None})(),
+    )
+    monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker())
+
+    result = WebSearchTool().execute({"query": "research topic"})
+
+    assert not result.success
+    assert "Web search failed" in (result.error or "")

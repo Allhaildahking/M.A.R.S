@@ -64,6 +64,46 @@ pytest --cov=mars --cov-report=term-missing
 
 The README documents the current CI coverage threshold. If a change affects the frontend, also run the relevant scripts listed in `frontend/package.json`.
 
+## Gemini API CLI for development
+
+MARS uses the **Google GenAI Python SDK** inside the FastAPI backend. Keep that SDK integration
+as the production runtime path: grounded-search metadata and source extraction are handled in
+Python, and the backend should not spawn a CLI subprocess for normal user requests.
+
+The **Gemini API CLI** is an optional development and CI utility for direct API checks, media
+generation, file analysis, and managed-agent experiments. CI pins the CLI to `v0.7.0`; keep
+that version pinned in automated workflows until an intentional upgrade is reviewed.
+
+Linux/macOS local installation:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/google-gemini/gemini-api-cli/main/scripts/install.sh | GEMINI_VERSION=v0.7.0 bash
+gemini-api version
+```
+
+Set a key in your local shell or load it from your uncommitted `.env` file:
+
+```bash
+export GEMINI_API_KEY="your-key"
+gemini-api generate --dry-run "Check the MARS Gemini CLI setup."
+gemini-api generate -m gemini-4-hydrogen "Reply with: MARS CLI connected."
+```
+
+For coding-agent guidance, install the official CLI skill in the project when needed:
+
+```bash
+npx skills add google-gemini/gemini-skills --skill gemini-api-cli
+```
+
+The backend accepts `GEMINI_API_KEY`, `GEMINI_API_KEY_2`, and `GEMINI_API_KEY_3`.
+It tries configured credentials and primary/fallback models for quota, transient,
+model-availability, or credential-rejection failures. Invalid credentials are skipped rather
+than repeatedly retried. Key rotation is a reliability fallback, not extra quota: Gemini rate
+limits are applied per Google Cloud project, so keys from the same project share limits. Check
+[AI Studio rate limits](https://aistudio.google.com/rate-limit) before adding more keys. GitHub
+Actions secrets are used by CI; production hosting needs the same variables configured
+separately in its own server-side environment.
+
 ## Boundaries to preserve
 
 These are design constraints, not optional cleanup preferences:
