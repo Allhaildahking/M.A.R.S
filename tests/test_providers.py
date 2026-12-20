@@ -395,7 +395,7 @@ def test_gemini_fallback_timeout_is_bounded_by_remaining_budget(caplog) -> None:
     )
 
     assert answer == "Fallback answer"
-    assert "Gemini fallback attempt request_id=trace123 duration_ms=" in caplog.text
+    assert "Gemini fallback attempt request_id=trace123 key_slot=1 duration_ms=" in caplog.text
     assert [call["model"] for call in client.models.calls] == [
         "primary-model",
         "fallback-model",
