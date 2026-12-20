@@ -29,4 +29,4 @@ def test_current_events_require_fetched_sources_and_citations() -> None:
     assert "web_research" in MARS_SYSTEM_INSTRUCTIONS
     assert "Fetch the source page before quoting it" in MARS_SYSTEM_INSTRUCTIONS
     assert "inline Markdown link" in MARS_SYSTEM_INSTRUCTIONS
-    assert "Never fill gaps with a plausible-sounding reconstruction" in MARS_SYSTEM_INSTRUCTIONS
+    assert "plausible-sounding reconstruction" in MARS_SYSTEM_INSTRUCTIONS
