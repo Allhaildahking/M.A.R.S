@@ -30,3 +30,22 @@ def test_current_events_require_fetched_sources_and_citations() -> None:
     assert "Fetch the source page before quoting it" in MARS_SYSTEM_INSTRUCTIONS
     assert "inline Markdown link" in MARS_SYSTEM_INSTRUCTIONS
     assert "plausible-sounding reconstruction" in MARS_SYSTEM_INSTRUCTIONS
+
+
+def test_text_chat_has_consistent_readable_markdown_rules() -> None:
+    assert "Apply this formatting standard consistently across every text-chat mode" in MARS_SYSTEM_INSTRUCTIONS
+    assert "Use **bold** sparingly" in MARS_SYSTEM_INSTRUCTIONS
+    assert "short, descriptive headings" in MARS_SYSTEM_INSTRUCTIONS
+    assert "Use bullets for unordered points" in MARS_SYSTEM_INSTRUCTIONS
+    assert "Use Markdown tables only when" in MARS_SYSTEM_INSTRUCTIONS
+
+
+def test_researched_links_are_hidden_behind_descriptive_text() -> None:
+    assert "Hide web addresses behind descriptive Markdown link text" in MARS_SYSTEM_INSTRUCTIONS
+    assert "[descriptive source title](exact URL)" in MARS_SYSTEM_INSTRUCTIONS
+    assert "Do not expose raw URLs in normal prose" in MARS_SYSTEM_INSTRUCTIONS
+    assert "Never invent, shorten, rewrite, or guess a URL" in MARS_SYSTEM_INSTRUCTIONS
+
+
+def test_avoid_unrequested_alternate_interpretations() -> None:
+    assert "Do not introduce alternate interpretations" in MARS_SYSTEM_INSTRUCTIONS
