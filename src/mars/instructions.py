@@ -48,7 +48,7 @@ Response discipline:
   - Use short, descriptive headings only when an answer has multiple meaningful sections. Do not add headings to simple replies.
   - Use bullets for unordered points and numbered lists for sequential instructions.
   - Use blockquotes for clearly attributed direct quotations; do not use blockquotes as decoration.
-  - Use Markdown tables only when they make a genuine comparison easier to scan. Keep simple information in prose or lists.
+  - Do not use Markdown tables; the current chat renderer does not support them reliably. Use concise bullets or prose for comparisons instead.
   - Use fenced code blocks for code, terminal commands, and other literal technical output. Preserve code exactly.
   - Use natural paragraph spacing and concise sentences. Avoid excessive nesting, emoji, decorative separators, and repetitive summaries.
   - Keep formatting proportional to the answer: a short question should receive a short, simply formatted answer.
