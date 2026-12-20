@@ -344,6 +344,57 @@ def _normalize_result_url(url: str) -> tuple[str, str] | None:
         return None
 
 
+def _tavily_search(query: str, limit: int) -> tuple[list[dict[str, Any]], str | None]:
+    """Search with Tavily and return source evidence plus its optional synthesized answer."""
+    api_key = getattr(settings, "tavily_api_key", None)
+    if not api_key:
+        raise RuntimeError("Tavily is not configured.")
+
+    import json
+
+    payload = json.dumps({
+        "api_key": api_key,
+        "query": query,
+        "search_depth": "basic",
+        "max_results": limit,
+        "include_answer": True,
+        "include_raw_content": False,
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        "https://api.tavily.com/search",
+        data=payload,
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "MARSResearch/0.1",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=9.0) as response:
+            data = json.loads(response.read(1_000_001).decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, UnicodeDecodeError, ValueError) as error:
+        raise RuntimeError("Tavily search request failed.") from error
+
+    if not isinstance(data, dict):
+        raise RuntimeError("Tavily returned an invalid response.")
+    raw_results = data.get("results")
+    if not isinstance(raw_results, list):
+        raise RuntimeError("Tavily response did not contain a results list.")
+
+    results: list[dict[str, Any]] = []
+    for item in raw_results[:limit]:
+        if not isinstance(item, dict):
+            continue
+        results.append({
+            "title": item.get("title") or "",
+            "url": item.get("url") or "",
+            "snippet": item.get("content") or "",
+        })
+    answer = data.get("answer")
+    return results, answer.strip()[:4000] if isinstance(answer, str) and answer.strip() else None
+
+
 def _is_retryable_gemini_error(error: Exception) -> bool:
     """Retry another key/model only for quota, transient, or availability failures."""
     status_values = (
@@ -499,7 +550,7 @@ def _grounded_search(query: str, limit: int) -> tuple[list[dict[str, Any]], list
 
 
 class WebSearchTool:
-    """Search the public web using DDGS or Gemini Google Search grounding."""
+    """Search the public web using Gemini grounding, Tavily, or DDGS."""
 
     def __init__(
         self,
@@ -566,19 +617,25 @@ class WebSearchTool:
 
         mode = (
             settings.search_mode
-            if settings.search_mode in {"ddgs", "grounded", "auto"}
+            if settings.search_mode in {"ddgs", "grounded", "tavily", "auto"}
             else "ddgs"
         )
         if mode != settings.search_mode:
             logger.warning("Unknown MARS_SEARCH_MODE=%r; using ddgs", settings.search_mode)
 
+        provider_answer: str | None = None
+
         def run_provider(
             provider: str,
         ) -> tuple[list[dict[str, Any]], list[str]]:
+            nonlocal provider_answer
             started = time.perf_counter()
             try:
                 if provider == "grounded":
                     raw, search_queries = self._grounded_searcher(query.strip(), limit)
+                elif provider == "tavily":
+                    raw, provider_answer = _tavily_search(query.strip(), limit)
+                    search_queries = []
                 else:
                     raw = self._searcher(query.strip(), limit)
                     search_queries = []
@@ -609,20 +666,34 @@ class WebSearchTool:
             if mode == "grounded":
                 raw, queries = run_provider("grounded")
                 return raw, queries, "grounded"
+            if mode == "tavily":
+                raw, queries = run_provider("tavily")
+                return raw, queries, "tavily"
 
             try:
                 raw, queries = run_provider("grounded")
                 if raw:
                     return raw, queries, "grounded"
-                logger.info("Grounded search returned no sources; falling back to ddgs")
+                logger.info("Grounded search returned no sources; trying Tavily")
             except Exception:
-                logger.warning("Grounded search failed; falling back to ddgs")
+                logger.warning("Grounded search failed; trying Tavily")
+
+            if getattr(settings, "tavily_api_key", None):
+                try:
+                    raw, queries = run_provider("tavily")
+                    if raw:
+                        return raw, queries, "tavily"
+                    logger.info("Tavily returned no sources; falling back to ddgs")
+                except Exception:
+                    logger.warning("Tavily search failed; falling back to ddgs")
+
             raw, queries = run_provider("ddgs")
             return raw, queries, "ddgs"
 
         timeout = {
             "ddgs": _DDGS_DEADLINE_SECONDS,
             "grounded": _GROUNDED_DEADLINE_SECONDS,
+            "tavily": _GROUNDED_DEADLINE_SECONDS,
             "auto": _AUTO_DEADLINE_SECONDS,
         }[mode]
         try:
@@ -697,9 +768,13 @@ class WebSearchTool:
                 "result_count": len(results),
                 "results": results,
             }
-            if provider == "grounded":
+            if provider in {"grounded", "tavily"}:
                 output["provider"] = provider
+            if provider == "grounded":
                 output["search_queries"] = search_queries
+            if provider == "tavily" and provider_answer:
+                # This is evidence for the model, not a user-facing final answer.
+                output["search_answer"] = provider_answer
             return ToolResult(success=True, output=output)
         except Exception as error:
             _SEARCH_CIRCUIT_BREAKER.record_failure(is_probe=is_probe)
