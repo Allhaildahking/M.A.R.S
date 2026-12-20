@@ -2,6 +2,10 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
 export const runtime = "nodejs";
+export const maxDuration = 115;
+
+// Keep this below the 120-second proxied-request ceiling.
+const BACKEND_REQUEST_TIMEOUT_MS = 110_000;
 
 type ChatHistoryMessage = {
   role: "user" | "assistant";
@@ -197,11 +201,19 @@ export async function POST(request: NextRequest) {
         history: boundedHistory,
       }),
       cache: "no-store",
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.timeout(BACKEND_REQUEST_TIMEOUT_MS),
     });
-  } catch {
+  } catch (error) {
+    const timedOut = error instanceof Error && error.name === "TimeoutError";
     return withSessionCookie(
-      NextResponse.json({ error: "MARS backend could not be reached." }, { status: 502 }),
+      NextResponse.json(
+        {
+          error: timedOut
+            ? "MARS is taking longer than expected. Try a narrower request."
+            : "MARS backend could not be reached.",
+        },
+        { status: timedOut ? 504 : 502 },
+      ),
       sessionToken,
       isNewSession,
     );
