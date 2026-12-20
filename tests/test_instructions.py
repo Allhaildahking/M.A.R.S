@@ -23,7 +23,6 @@ def test_mars_instructions_include_safety_boundaries() -> None:
     assert "risk controls" in MARS_SYSTEM_INSTRUCTIONS
 
 
-
 def test_current_events_require_fetched_sources_and_citations() -> None:
     assert "you MUST use" in MARS_SYSTEM_INSTRUCTIONS
     assert "web_research" in MARS_SYSTEM_INSTRUCTIONS
@@ -37,7 +36,8 @@ def test_text_chat_has_consistent_readable_markdown_rules() -> None:
     assert "Use **bold** sparingly" in MARS_SYSTEM_INSTRUCTIONS
     assert "short, descriptive headings" in MARS_SYSTEM_INSTRUCTIONS
     assert "Use bullets for unordered points" in MARS_SYSTEM_INSTRUCTIONS
-    assert "Use Markdown tables only when" in MARS_SYSTEM_INSTRUCTIONS
+    assert "Do not use Markdown tables" in MARS_SYSTEM_INSTRUCTIONS
+    assert "Use concise bullets or prose for comparisons" in MARS_SYSTEM_INSTRUCTIONS
 
 
 def test_researched_links_are_hidden_behind_descriptive_text() -> None:
