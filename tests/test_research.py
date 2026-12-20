@@ -705,3 +705,86 @@ def test_grounded_search_skips_invalid_key_and_tries_next_credential(monkeypatch
     assert queries == []
     # A rejected credential is skipped; do not waste attempts on its other models.
     assert calls == [("key-one", "model-primary"), ("key-two", "model-primary")]
+
+
+
+def test_auto_search_uses_tavily_after_grounding_failure(monkeypatch) -> None:
+    monkeypatch.setattr(
+        research,
+        "settings",
+        type("SearchSettings", (), {"search_mode": "auto", "tavily_api_key": "test-key"})(),
+    )
+    monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker())
+    calls: list[str] = []
+
+    def grounded(query: str, limit: int):
+        calls.append("grounded")
+        raise RuntimeError("Gemini quota exhausted")
+
+    def tavily(query: str, limit: int):
+        calls.append("tavily")
+        return ([{
+            "title": "Tavily source",
+            "url": "https://example.com/tavily",
+            "snippet": "Source evidence",
+        }], "A concise synthesized research answer.")
+
+    def ddgs(query: str, limit: int):
+        calls.append("ddgs")
+        raise AssertionError("DDGS should not run after successful Tavily search")
+
+    monkeypatch.setattr(research, "_tavily_search", tavily)
+    result = WebSearchTool(searcher=ddgs, grounded_searcher=grounded).execute(
+        {"query": "research topic"}
+    )
+
+    assert result.success
+    assert calls == ["grounded", "tavily"]
+    assert result.output["provider"] == "tavily"
+    assert result.output["search_answer"] == "A concise synthesized research answer."
+    assert result.output["results"][0]["snippet"] == "Source evidence"
+
+
+def test_auto_search_uses_ddgs_when_tavily_fails(monkeypatch) -> None:
+    monkeypatch.setattr(
+        research,
+        "settings",
+        type("SearchSettings", (), {"search_mode": "auto", "tavily_api_key": "test-key"})(),
+    )
+    monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker())
+    calls: list[str] = []
+
+    def grounded(query: str, limit: int):
+        calls.append("grounded")
+        raise RuntimeError("Gemini quota exhausted")
+
+    def tavily(query: str, limit: int):
+        calls.append("tavily")
+        raise RuntimeError("Tavily unavailable")
+
+    def ddgs(query: str, limit: int):
+        calls.append("ddgs")
+        return [{"title": "DDGS fallback", "href": "https://example.org/fallback"}]
+
+    monkeypatch.setattr(research, "_tavily_search", tavily)
+    result = WebSearchTool(searcher=ddgs, grounded_searcher=grounded).execute(
+        {"query": "research topic"}
+    )
+
+    assert result.success
+    assert calls == ["grounded", "tavily", "ddgs"]
+    assert result.output["results"][0]["title"] == "DDGS fallback"
+
+
+def test_tavily_mode_requires_a_configured_key(monkeypatch) -> None:
+    monkeypatch.setattr(
+        research,
+        "settings",
+        type("SearchSettings", (), {"search_mode": "tavily", "tavily_api_key": None})(),
+    )
+    monkeypatch.setattr(research, "_SEARCH_CIRCUIT_BREAKER", research._SearchCircuitBreaker())
+
+    result = WebSearchTool().execute({"query": "research topic"})
+
+    assert not result.success
+    assert "Web search failed" in (result.error or "")
