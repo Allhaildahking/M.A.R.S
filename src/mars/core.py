@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import time
+from datetime import datetime, timezone
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -98,7 +99,18 @@ class Mars:
         extra_system_instructions: str | None = None,
     ) -> list[Message]:
         compacted_history = self._compact_history(history or [])
-        messages = [Message(role="system", content=MARS_SYSTEM_INSTRUCTIONS)]
+        messages = [
+            Message(role="system", content=MARS_SYSTEM_INSTRUCTIONS),
+            Message(
+                role="system",
+                content=(
+                    "Current date (UTC): "
+                    f"{datetime.now(timezone.utc).date().isoformat()}. "
+                    "Use this date to resolve relative dates such as today and yesterday. "
+                    "If the user's local timezone is explicitly provided, prefer it."
+                ),
+            ),
+        ]
         messages.extend(compacted_history)
         if extra_system_instructions:
             messages.append(Message(role="system", content=extra_system_instructions))
