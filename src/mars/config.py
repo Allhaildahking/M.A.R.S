@@ -29,7 +29,7 @@ class Settings:
         "MARS_GEMINI_FALLBACK_MODEL",
         "gemini-3.5-flash-lite",
     )
-    # ddgs remains the default until Gemini grounding is verified in production.
+    # auto uses Gemini grounding, then Tavily when configured, then DDGS.
     search_mode: str = os.getenv("MARS_SEARCH_MODE", "ddgs").strip().lower()
     search_model: str = os.getenv("MARS_SEARCH_MODEL") or os.getenv(
         "MARS_GEMINI_MODEL", "gemini-3.8-flash"
