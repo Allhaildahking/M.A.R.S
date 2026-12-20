@@ -455,6 +455,10 @@ def _grounded_search(query: str, limit: int) -> tuple[list[dict[str, Any]], list
                     type(error).__name__,
                     status,
                 )
+                # A 429 / RESOURCE_EXHAUSTED response is usually project-scoped,
+                # so another model on this same key is unlikely to recover.
+                if status == 429 or "RESOURCE_EXHAUSTED" in message or "TOO MANY REQUESTS" in message:
+                    break
                 continue
 
             candidate = (getattr(response, "candidates", None) or [None])[0]
