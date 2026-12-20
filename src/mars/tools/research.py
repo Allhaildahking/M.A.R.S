@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 _DDGS_DEADLINE_SECONDS = 8.0
 _GROUNDED_DEADLINE_SECONDS = 12.0
-_AUTO_DEADLINE_SECONDS = 16.0
+_AUTO_DEADLINE_SECONDS = 30.0
 _GROUNDED_HTTP_TIMEOUT_SECONDS = 9.0
 
 
@@ -392,7 +392,8 @@ def _tavily_search(query: str, limit: int) -> tuple[list[dict[str, Any]], str | 
             "snippet": item.get("content") or "",
         })
     answer = data.get("answer")
-    return results, answer.strip()[:4000] if isinstance(answer, str) and answer.strip() else None
+    clean_answer = answer.strip()[:4000] if isinstance(answer, str) and answer.strip() else None
+    return results, clean_answer
 
 
 def _is_retryable_gemini_error(error: Exception) -> bool:
@@ -732,11 +733,19 @@ class WebSearchTool:
                 if len(results) >= limit:
                     break
 
-            if mode == "auto" and provider == "grounded" and not results:
-                logger.info("Grounded search sources were unusable; retrying with ddgs")
-                raw_results, search_queries, provider = run_provider("ddgs")
+            if mode == "auto" and provider in {"grounded", "tavily"} and not results:
+                if provider == "grounded" and getattr(settings, "tavily_api_key", None):
+                    logger.info("Grounded search sources were unusable; retrying with Tavily")
+                    try:
+                        raw_results, search_queries, provider = run_provider("tavily")
+                    except Exception:
+                        logger.warning("Tavily search failed; falling back to ddgs")
+                        raw_results, search_queries, provider = run_provider("ddgs")
+                else:
+                    logger.info("%s search sources were unusable; falling back to ddgs", provider)
+                    raw_results, search_queries, provider = run_provider("ddgs")
                 for item in raw_results:
-                    url = str(item.get("href") or item.get("url") or "").strip()
+                    url = str(item.get("href") or item.get("url") or item.get("uri") or "").strip()
                     title = str(item.get("title") or "").strip()
                     snippet = str(item.get("body") or item.get("snippet") or "").strip()
                     normalized = _normalize_result_url(url)
