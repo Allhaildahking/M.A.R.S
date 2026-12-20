@@ -12,6 +12,7 @@ from mars.tools import (
     ToolResult,
     ToolSpec,
 )
+from mars.tools.research import WebResearchTool
 
 
 @dataclass
@@ -356,3 +357,43 @@ def test_mars_includes_current_utc_date_in_system_context() -> None:
     system_messages = [item.content for item in provider.seen_messages[0] if item.role == "system"]
     assert any("Current date (UTC):" in item for item in system_messages)
     assert any("Use this date to resolve relative dates" in item for item in system_messages)
+
+
+def test_research_evidence_is_retained_for_follow_up_questions() -> None:
+    provider = AgentProvider(
+        [
+            ModelTurn(tool_calls=(ToolCall(name="web_research", arguments={"query": "Trump Merz meeting date"}),)),
+            ModelTurn(text="The remarks were made during the meeting."),
+            ModelTurn(text="The meeting took place on March 3, 2026."),
+        ]
+    )
+    mars = Mars(provider)
+    mars.tools.register(
+        WebResearchTool(
+            searcher=lambda query, limit: [
+                {"title": "Official transcript", "href": "https://example.com/transcript", "body": "Meeting transcript"}
+            ],
+            fetcher=lambda url: {
+                "title": "Official transcript",
+                "url": url,
+                "content": "The meeting with Chancellor Merz took place on March 3, 2026.",
+            },
+        )
+    )
+
+    first = mars.respond(
+        "Find the date of Trump's remarks at the Merz meeting.",
+        conversation_id="research-follow-up",
+        allowed_permissions={ToolPermission.READ},
+    )
+    second = mars.respond(
+        "Date?",
+        conversation_id="research-follow-up",
+        allowed_permissions={ToolPermission.READ},
+    )
+
+    assert first == "The remarks were made during the meeting."
+    assert second == "The meeting took place on March 3, 2026."
+    follow_up_context = "\\n".join(item.content for item in provider.seen_messages[2])
+    assert "Research evidence retained from the previous tool calls" in follow_up_context
+    assert "March 3, 2026" in follow_up_context
