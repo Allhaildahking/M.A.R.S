@@ -83,7 +83,10 @@ jobs:
       - name: Generate Python licence inventory
         run: |
           mkdir -p license-reports
-          pip-licenses --format=json --with-urls --with-license-file --output-file=license-reports/python.json
+          # pip-licenses 6.0.2 raises KeyError('license_file') with
+          # --with-license-file for some modern package metadata. The
+          # notice collector below independently gathers shipped licence files.
+          pip-licenses --format=json --with-urls --output-file=license-reports/python.json
 
       - name: Generate frontend licence inventory
         working-directory: frontend

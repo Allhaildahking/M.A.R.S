@@ -298,3 +298,29 @@ def test_https_connection_pins_ip_and_preserves_original_tls_hostname(monkeypatc
 
     assert connected == [resolved]
     assert server_names == ["example.com"]
+
+
+def test_default_search_uses_resilient_backend_chain(monkeypatch) -> None:
+    import sys
+    from types import SimpleNamespace
+
+    calls = {}
+
+    class FakeDDGS:
+        def __init__(self, *, timeout):
+            calls["timeout"] = timeout
+
+        def text(self, query, **kwargs):
+            calls["query"] = query
+            calls.update(kwargs)
+            return [{"title": "Result", "href": "https://example.com", "body": "Snippet"}]
+
+    monkeypatch.setitem(sys.modules, "ddgs", SimpleNamespace(DDGS=FakeDDGS))
+
+    results = WebSearchTool._default_search("test query", 4)
+
+    assert results[0]["title"] == "Result"
+    assert calls["timeout"] == 12
+    assert calls["query"] == "test query"
+    assert calls["max_results"] == 4
+    assert calls["backend"] == "brave, google, bing, duckduckgo, yahoo"
