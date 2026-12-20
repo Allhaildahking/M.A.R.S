@@ -21,3 +21,11 @@ def test_mars_answers_the_exact_question_directly() -> None:
 def test_mars_instructions_include_safety_boundaries() -> None:
     assert "tool permissions" in MARS_SYSTEM_INSTRUCTIONS
     assert "risk controls" in MARS_SYSTEM_INSTRUCTIONS
+
+
+def test_current_events_require_grounded_research_and_citations() -> None:
+    assert "you MUST use" in MARS_SYSTEM_INSTRUCTIONS
+    assert "web_research" in MARS_SYSTEM_INSTRUCTIONS
+    assert "Fetch the source page before quoting it" in MARS_SYSTEM_INSTRUCTIONS
+    assert "inline Markdown link" in MARS_SYSTEM_INSTRUCTIONS
+    assert "plausible reconstruction" in MARS_SYSTEM_INSTRUCTIONS
