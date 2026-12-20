@@ -10,7 +10,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Protocol
 
 from .conversation import ConversationStore
@@ -105,7 +105,7 @@ class Mars:
                 role="system",
                 content=(
                     "Current date (UTC): "
-                    f"{datetime.now(timezone.utc).date().isoformat()}. "
+                    f"{datetime.now(UTC).date().isoformat()}. "
                     "Use this date to resolve relative dates such as today and yesterday. "
                     "If the user's local timezone is explicitly provided, prefer it."
                 ),
