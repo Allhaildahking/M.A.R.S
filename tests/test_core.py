@@ -345,3 +345,14 @@ def test_long_history_keeps_older_numbered_options_for_references() -> None:
     summary = compacted[0].content
     assert "Earlier options/decision" in summary
     assert "2. Dark minimal workspace." in summary
+
+
+
+def test_mars_includes_current_utc_date_in_system_context() -> None:
+    provider = AgentProvider([ModelTurn(text="Ready.")])
+    mars = Mars(provider)
+
+    assert mars.respond("Hello") == "Ready."
+    system_messages = [item.content for item in provider.seen_messages[0] if item.role == "system"]
+    assert any("Current date (UTC):" in item for item in system_messages)
+    assert any("Use this date to resolve relative dates" in item for item in system_messages)
