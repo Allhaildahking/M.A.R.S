@@ -279,12 +279,16 @@ class WebSearchTool:
     def _default_search(query: str, limit: int) -> list[dict[str, Any]]:
         from ddgs import DDGS
 
+        # Avoid engines that have been consistently blocked or failing DNS in
+        # hosted deployments. DDGS tries the configured providers and falls
+        # through when an individual backend is unavailable.
         return list(
-            DDGS(timeout=10).text(
+            DDGS(timeout=12).text(
                 query,
                 region="wt-wt",
                 safesearch="moderate",
                 max_results=limit,
+                backend="brave, google, bing, duckduckgo, yahoo",
             )
         )
 
