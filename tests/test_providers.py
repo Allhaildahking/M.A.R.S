@@ -145,7 +145,7 @@ def test_tool_result_is_returned_as_native_function_response() -> None:
         ]
     )
 
-    assert contents[0].role == "tool"
+    assert contents[0].role == "user"
     function_response = contents[0].parts[0].function_response
     assert function_response.name == "web_search"
     assert function_response.id == "call-123"
