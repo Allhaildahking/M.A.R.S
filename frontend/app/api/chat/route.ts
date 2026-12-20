@@ -2,10 +2,10 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
 export const runtime = "nodejs";
-export const maxDuration = 115;
+export const maxDuration = 290;
 
-// Keep this below the 120-second proxied-request ceiling.
-const BACKEND_REQUEST_TIMEOUT_MS = 110_000;
+// Allow multi-step research to finish while keeping the request bounded.
+const BACKEND_REQUEST_TIMEOUT_MS = 270_000;
 
 type ChatHistoryMessage = {
   role: "user" | "assistant";
