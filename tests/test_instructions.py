@@ -32,7 +32,10 @@ def test_current_events_require_fetched_sources_and_citations() -> None:
 
 
 def test_text_chat_has_consistent_readable_markdown_rules() -> None:
-    assert "Apply this formatting standard consistently across every text-chat mode" in MARS_SYSTEM_INSTRUCTIONS
+    assert (
+        "Apply this formatting standard consistently across every text-chat mode"
+        in MARS_SYSTEM_INSTRUCTIONS
+    )
     assert "Use **bold** sparingly" in MARS_SYSTEM_INSTRUCTIONS
     assert "short, descriptive headings" in MARS_SYSTEM_INSTRUCTIONS
     assert "Use bullets for unordered points" in MARS_SYSTEM_INSTRUCTIONS
