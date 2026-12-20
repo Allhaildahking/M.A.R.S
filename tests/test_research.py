@@ -791,3 +791,35 @@ def test_tavily_mode_requires_a_configured_key(monkeypatch) -> None:
 
     assert not result.success
     assert "Web search failed" in (result.error or "")
+
+
+def test_default_search_uses_available_ddgs_backends(monkeypatch) -> None:
+    import sys
+    from types import SimpleNamespace
+
+    calls = {}
+
+    class FakeDDGS:
+        def __init__(self, *, timeout):
+            calls["timeout"] = timeout
+
+        def text(self, query, **kwargs):
+            calls["query"] = query
+            calls.update(kwargs)
+            return [
+                {
+                    "title": "Result",
+                    "href": "https://example.com",
+                    "body": "Snippet",
+                }
+            ]
+
+    monkeypatch.setitem(sys.modules, "ddgs", SimpleNamespace(DDGS=FakeDDGS))
+
+    results = WebSearchTool._default_search("test query", 4)
+
+    assert results[0]["title"] == "Result"
+    assert calls["timeout"] == 5
+    assert calls["query"] == "test query"
+    assert calls["max_results"] == 4
+    assert calls["backend"] == "brave, yahoo, startpage, duckduckgo"
