@@ -661,9 +661,9 @@ def test_grounded_search_rotates_keys_after_retryable_model_failures(monkeypatch
 
     assert results == []
     assert queries == []
+    # A project-level quota error skips the remaining models on that key.
     assert calls == [
         ("key-one", "model-primary"),
-        ("key-one", "model-fallback"),
         ("key-two", "model-primary"),
     ]
 
