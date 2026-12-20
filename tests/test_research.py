@@ -584,7 +584,8 @@ def test_auto_search_falls_back_to_ddgs_when_grounding_fails(monkeypatch, caplog
     assert result.success
     assert calls == ["grounded", "ddgs"]
     assert result.output["results"][0]["title"] == "Fallback source"
-    assert "falling back to ddgs" in caplog.text
+    assert calls == ["grounded", "ddgs"]
+    assert "Grounded search failed; trying Tavily" in caplog.text
 
 
 def test_auto_search_falls_back_when_grounding_has_no_sources(monkeypatch) -> None:
