@@ -52,3 +52,15 @@ def test_researched_links_are_hidden_behind_descriptive_text() -> None:
 
 def test_avoid_unrequested_alternate_interpretations() -> None:
     assert "Do not introduce alternate interpretations" in MARS_SYSTEM_INSTRUCTIONS
+
+def test_comparisons_use_consistent_scannable_formatting() -> None:
+    assert "followed by parallel bullets with" in MARS_SYSTEM_INSTRUCTIONS
+    assert "**bold labels**" in MARS_SYSTEM_INSTRUCTIONS
+    assert "Avoid filler introductions" in MARS_SYSTEM_INSTRUCTIONS
+
+
+def test_scientific_notation_and_safety_warnings_are_readable() -> None:
+    assert "H₂O, CO₂, and °C" in MARS_SYSTEM_INSTRUCTIONS
+    assert "Do not wrap simple chemical formulas or" in MARS_SYSTEM_INSTRUCTIONS
+    assert "Give safety-critical guidance its own concise sentence" in MARS_SYSTEM_INSTRUCTIONS
+
