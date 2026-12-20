@@ -122,6 +122,9 @@ def test_web_research_tools_register_as_read_only() -> None:
     assert specs["web_search"].permission == ToolPermission.READ
     assert specs["web_fetch"].permission == ToolPermission.READ
     assert specs["web_research"].permission == ToolPermission.READ
+    assert "Required tool for current events" in specs["web_research"].description
+    assert "original transcripts" in specs["web_research"].description
+    assert "use web_research" in specs["web_search"].description
 
 
 def test_web_search_requires_read_permission_through_registry() -> None:
@@ -323,4 +326,4 @@ def test_default_search_uses_resilient_backend_chain(monkeypatch) -> None:
     assert calls["timeout"] == 12
     assert calls["query"] == "test query"
     assert calls["max_results"] == 4
-    assert calls["backend"] == "brave, google, bing, duckduckgo, yahoo"
+    assert calls["backend"] == "brave, yahoo, startpage, duckduckgo"

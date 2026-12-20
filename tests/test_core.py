@@ -12,6 +12,7 @@ from mars.tools import (
     ToolResult,
     ToolSpec,
 )
+from mars.tools.research import WebResearchTool
 
 
 @dataclass
@@ -162,7 +163,10 @@ def test_mars_runs_model_selected_tool_then_reasons_again() -> None:
     )
 
     assert result == "The tool returned hello."
-    assistant_tool_history = provider.seen_messages[1][2]
+    assistant_tool_history = next(
+        item for item in provider.seen_messages[1]
+        if item.role == "assistant" and '"tool_calls"' in item.content
+    )
     parsed_history = json.loads(assistant_tool_history.content)
     assert parsed_history["tool_calls"] == [{"name": "echo", "arguments": {"text": "hello"}}]
     assert any("Tool result for echo" in message.content for message in provider.seen_messages[1])
@@ -233,7 +237,10 @@ def test_mars_keeps_short_term_conversation_state() -> None:
 
     assert first == "MARS remembers the first message."
     assert second == "Yes, the previous message was about Python."
-    assert provider.seen_messages[1][1].content == "We are talking about Python."
+    assert any(
+        item.role == "user" and item.content == "We are talking about Python."
+        for item in provider.seen_messages[1]
+    )
 
 
 def test_mars_keeps_conversations_isolated() -> None:
@@ -248,8 +255,10 @@ def test_mars_keeps_conversations_isolated() -> None:
     mars.respond("first", conversation_id="one")
     mars.respond("second", conversation_id="two")
 
-    assert len(provider.seen_messages[1]) == 2
-    assert provider.seen_messages[1][1].content == "second"
+    assert any(
+        item.role == "user" and item.content == "second"
+        for item in provider.seen_messages[1]
+    )
 
 
 
@@ -345,3 +354,65 @@ def test_long_history_keeps_older_numbered_options_for_references() -> None:
     summary = compacted[0].content
     assert "Earlier options/decision" in summary
     assert "2. Dark minimal workspace." in summary
+
+
+
+def test_mars_includes_current_utc_date_in_system_context() -> None:
+    provider = AgentProvider([ModelTurn(text="Ready.")])
+    mars = Mars(provider)
+
+    assert mars.respond("Hello") == "Ready."
+    system_messages = [item.content for item in provider.seen_messages[0] if item.role == "system"]
+    assert any("Current date (UTC):" in item for item in system_messages)
+    assert any("Use this date to resolve relative dates" in item for item in system_messages)
+
+
+def test_research_evidence_is_retained_for_follow_up_questions() -> None:
+    provider = AgentProvider(
+        [
+            ModelTurn(
+                tool_calls=(
+                    ToolCall(
+                        name="web_research",
+                        arguments={"query": "Trump Merz meeting date"},
+                    ),
+                )
+            ),
+            ModelTurn(text="The remarks were made during the meeting."),
+            ModelTurn(text="The meeting took place on March 3, 2026."),
+        ]
+    )
+    mars = Mars(provider)
+    mars.tools.register(
+        WebResearchTool(
+            searcher=lambda query, limit: [
+                {
+                    "title": "Official transcript",
+                    "href": "https://example.com/transcript",
+                    "body": "Meeting transcript",
+                }
+            ],
+            fetcher=lambda url: {
+                "title": "Official transcript",
+                "url": url,
+                "content": "The meeting with Chancellor Merz took place on March 3, 2026.",
+            },
+        )
+    )
+
+    first = mars.respond(
+        "Find the date of Trump's remarks at the Merz meeting.",
+        conversation_id="research-follow-up",
+        allowed_permissions={ToolPermission.READ},
+    )
+    second = mars.respond(
+        "Date?",
+        conversation_id="research-follow-up",
+        allowed_permissions={ToolPermission.READ},
+    )
+
+    assert first == "The remarks were made during the meeting."
+    assert second == "The meeting took place on March 3, 2026."
+    follow_up_context = "\\n".join(item.content for item in provider.seen_messages[2])
+    assert "Research evidence retained from the previous tool calls" in follow_up_context
+    assert "March 3, 2026" in follow_up_context
