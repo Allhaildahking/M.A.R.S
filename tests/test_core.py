@@ -362,7 +362,14 @@ def test_mars_includes_current_utc_date_in_system_context() -> None:
 def test_research_evidence_is_retained_for_follow_up_questions() -> None:
     provider = AgentProvider(
         [
-            ModelTurn(tool_calls=(ToolCall(name="web_research", arguments={"query": "Trump Merz meeting date"}),)),
+            ModelTurn(
+                tool_calls=(
+                    ToolCall(
+                        name="web_research",
+                        arguments={"query": "Trump Merz meeting date"},
+                    ),
+                )
+            ),
             ModelTurn(text="The remarks were made during the meeting."),
             ModelTurn(text="The meeting took place on March 3, 2026."),
         ]
@@ -371,7 +378,11 @@ def test_research_evidence_is_retained_for_follow_up_questions() -> None:
     mars.tools.register(
         WebResearchTool(
             searcher=lambda query, limit: [
-                {"title": "Official transcript", "href": "https://example.com/transcript", "body": "Meeting transcript"}
+                {
+                    "title": "Official transcript",
+                    "href": "https://example.com/transcript",
+                    "body": "Meeting transcript",
+                }
             ],
             fetcher=lambda url: {
                 "title": "Official transcript",
