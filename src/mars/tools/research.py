@@ -409,8 +409,9 @@ class WebResearchTool:
         return ToolSpec(
             name="web_research",
             description=(
-                "Required tool for current events, recent news, public-figure statements and quotes, "
-                "and questions using today/yesterday/latest. Search public web results, "
+                "Required tool for current events, recent news, public-figure statements "
+                "and quotes, and questions using today/yesterday/latest. "
+                "Search public web results, "
                 "remove "
                 "duplicates, fetch up to three readable pages, and return labeled evidence. "
                 "Prefer original transcripts, official posts, recordings, and releases. Use at "
