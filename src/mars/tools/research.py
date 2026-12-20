@@ -599,6 +599,7 @@ class WebSearchTool:
                 region="wt-wt",
                 safesearch="moderate",
                 max_results=limit,
+                backend="brave, yahoo, startpage, duckduckgo",
             )
         )
 
