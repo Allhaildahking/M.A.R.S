@@ -86,3 +86,21 @@ def test_explicit_memory_is_saved() -> None:
     assert saved is not None
     assert saved.content == "MARS should use Trade-Oracle for trading."
     assert saved.category == "explicit"
+
+
+
+def test_concurrent_duplicate_memory_writes_are_serialized() -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    memory = MemoryManager(SQLiteMemoryStore(":memory:"))
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        saved = list(
+            executor.map(
+                lambda _: memory.remember("MARS should keep this preference.", "preference"),
+                range(24),
+            )
+        )
+
+    assert len({item.id for item in saved}) == 1
+    assert len(memory.recent()) == 1
