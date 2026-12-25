@@ -110,8 +110,12 @@ class ToolRegistry:
 
         try:
             return tool.execute(arguments)
-        except Exception:
-            logger.exception("Tool execution failed (tool=%s)", name)
+        except Exception as error:
+            logger.error(
+                "Tool execution failed (tool=%s, error_type=%s)",
+                name,
+                type(error).__name__,
+            )
             return ToolResult(
                 success=False,
                 error=f"Tool '{name}' failed due to an internal error.",
