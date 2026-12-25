@@ -9,8 +9,8 @@ from fastapi.testclient import TestClient
 from mars.api import _build_mars, _build_tool_registry, create_app
 from mars.config import Settings
 from mars.core import Mars
-from mars.providers import EchoProvider, OpenAICompatibleProvider
 from mars.memory import MemoryManager, SQLiteMemoryStore
+from mars.providers import EchoProvider, OpenAICompatibleProvider
 from mars.session_scope import data_scope
 from mars.session_security import ChatRateLimiter, scoped_conversation_id
 
@@ -396,7 +396,10 @@ def test_verified_api_sessions_scope_memory_even_with_same_conversation_id() -> 
     )
     second = client.post(
         "/v1/chat",
-        json={"message": "What is my private project codename?", "conversation_id": "shared-browser-id"},
+        json={
+            "message": "What is my private project codename?",
+            "conversation_id": "shared-browser-id",
+        },
         headers=auth_headers(second_id),
     )
 
