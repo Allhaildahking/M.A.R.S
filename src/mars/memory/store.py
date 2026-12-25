@@ -13,6 +13,7 @@ from threading import RLock
 from typing import Any
 
 from .models import Memory
+from ..session_scope import current_data_scope
 
 
 def _synchronized(method: Callable[..., Any]) -> Callable[..., Any]:
@@ -55,11 +56,24 @@ class SQLiteMemoryStore:
             """
             CREATE TABLE IF NOT EXISTS memories (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                owner_id TEXT NOT NULL DEFAULT 'legacy',
                 content TEXT NOT NULL,
                 category TEXT NOT NULL DEFAULT 'general',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
             """
+        )
+        columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(memories)")
+        }
+        if "owner_id" not in columns:
+            # Existing unowned rows are quarantined as legacy; they are never
+            # exposed to an authenticated browser session.
+            connection.execute(
+                "ALTER TABLE memories ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'legacy'"
+            )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_memories_owner_id ON memories(owner_id, id DESC)"
         )
         connection.commit()
 
@@ -74,11 +88,11 @@ class SQLiteMemoryStore:
             """
             SELECT id, content, category
             FROM memories
-            WHERE LOWER(TRIM(content)) = LOWER(?)
+            WHERE owner_id = ? AND LOWER(TRIM(content)) = LOWER(?)
             ORDER BY id DESC
             LIMIT 1
             """,
-            (content,),
+            (current_data_scope(), content),
         ).fetchone()
         if existing is not None:
             return Memory(
@@ -88,8 +102,8 @@ class SQLiteMemoryStore:
             )
 
         cursor = connection.execute(
-            "INSERT INTO memories (content, category) VALUES (?, ?)",
-            (content, category),
+            "INSERT INTO memories (owner_id, content, category) VALUES (?, ?, ?)",
+            (current_data_scope(), content, category),
         )
         connection.commit()
         memory_id = cursor.lastrowid
@@ -114,11 +128,11 @@ class SQLiteMemoryStore:
             f"""
             SELECT id, content, category
             FROM memories
-            WHERE {clauses}
+            WHERE owner_id = ? AND ({clauses})
             ORDER BY id DESC
             LIMIT ?
             """,
-            [*parameters, limit],
+            [current_data_scope(), *parameters, limit],
         ).fetchall()
 
         return [
@@ -133,10 +147,11 @@ class SQLiteMemoryStore:
             """
             SELECT id, content, category
             FROM memories
+            WHERE owner_id = ?
             ORDER BY id DESC
             LIMIT ?
             """,
-            (limit,),
+            (current_data_scope(), limit),
         ).fetchall()
 
         return [
@@ -147,7 +162,10 @@ class SQLiteMemoryStore:
     @_synchronized
     def delete(self, memory_id: int) -> bool:
         connection = self._connect()
-        cursor = connection.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
+        cursor = connection.execute(
+            "DELETE FROM memories WHERE id = ? AND owner_id = ?",
+            (memory_id, current_data_scope()),
+        )
         connection.commit()
         return cursor.rowcount > 0
 
