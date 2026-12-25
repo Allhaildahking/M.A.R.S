@@ -20,6 +20,7 @@ from .core import Mars, Message
 from .memory import MemoryManager, SQLiteMemoryStore
 from .providers import GeminiProvider, OpenAICompatibleProvider
 from .session_security import ChatRateLimiter, scoped_conversation_id, verify_session_token
+from .session_scope import data_scope
 from .tools import (
     TaskPlanStore,
     ToolPermission,
@@ -205,12 +206,15 @@ def create_app(
                 if not conversation.messages and payload.history:
                     for item in payload.history:
                         conversation.add(Message(role=item.role, content=item.content))
-            answer = engine.respond(
-                payload.message,
-                conversation_id=scoped_id,
-                allowed_permissions={ToolPermission.READ},
-                extra_system_instructions=mode_instruction,
-            )
+            # The signed session identity, not the browser-supplied conversation ID,
+            # owns all memory and task records created during this request.
+            with data_scope(session_id):
+                answer = engine.respond(
+                    payload.message,
+                    conversation_id=scoped_id,
+                    allowed_permissions={ToolPermission.READ},
+                    extra_system_instructions=mode_instruction,
+                )
         except HTTPException:
             raise
         except Exception as exc:
