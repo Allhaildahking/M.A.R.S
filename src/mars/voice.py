@@ -23,6 +23,7 @@ from starlette.concurrency import run_in_threadpool
 from twilio.request_validator import RequestValidator
 
 from .core import Mars
+from .session_scope import data_scope
 from .tools import ToolPermission
 
 
@@ -314,13 +315,16 @@ def build_voice_router(get_mars: Callable[[], Mars]) -> APIRouter:
                         )
                     else:
                         try:
-                            answer = await run_in_threadpool(
-                                get_mars().respond,
-                                prompt,
-                                conversation_id=session_id,
-                                allowed_permissions={ToolPermission.READ},
-                                extra_system_instructions=VOICE_INSTRUCTIONS,
-                            )
+                            # Twilio's signed call session is the owner scope for
+                            # memory and task records created during this voice turn.
+                            with data_scope(f"voice:{session_id}"):
+                                answer = await run_in_threadpool(
+                                    get_mars().respond,
+                                    prompt,
+                                    conversation_id=session_id,
+                                    allowed_permissions={ToolPermission.READ},
+                                    extra_system_instructions=VOICE_INSTRUCTIONS,
+                                )
                             answer = " ".join(answer.split())
                             if not answer:
                                 answer = (
