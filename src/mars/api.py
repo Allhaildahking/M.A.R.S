@@ -19,8 +19,8 @@ from .conversation import SQLiteConversationStore
 from .core import Mars, Message
 from .memory import MemoryManager, SQLiteMemoryStore
 from .providers import GeminiProvider, OpenAICompatibleProvider
-from .session_security import ChatRateLimiter, scoped_conversation_id, verify_session_token
 from .session_scope import data_scope
+from .session_security import ChatRateLimiter, scoped_conversation_id, verify_session_token
 from .tools import (
     TaskPlanStore,
     ToolPermission,
