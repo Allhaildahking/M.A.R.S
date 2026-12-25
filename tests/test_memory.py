@@ -117,3 +117,19 @@ def test_memory_survives_store_restart(tmp_path) -> None:
 
     assert len(recalled) == 1
     assert recalled[0].content == "MARS should retain this project decision."
+
+def test_memory_isolation_between_signed_sessions() -> None:
+    from mars.session_scope import data_scope
+
+    store = SQLiteMemoryStore(":memory:")
+    with data_scope("signed-session-a"):
+        saved = store.add("private project detail", "project")
+        assert store.search("private project detail") == [saved]
+
+    with data_scope("signed-session-b"):
+        assert store.search("private project detail") == []
+        assert store.list_recent() == []
+        assert store.delete(saved.id) is False
+
+    with data_scope("signed-session-a"):
+        assert store.search("private project detail") == [saved]
