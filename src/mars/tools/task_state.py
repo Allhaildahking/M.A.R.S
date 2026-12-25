@@ -17,6 +17,7 @@ from typing import Any
 from uuid import uuid4
 
 from .planning import validate_task_plan
+from ..session_scope import current_data_scope
 
 
 def _synchronized(method: Callable[..., Any]) -> Callable[..., Any]:
@@ -61,6 +62,7 @@ class TaskPlanStore:
             """
             CREATE TABLE IF NOT EXISTS task_plans (
                 id TEXT PRIMARY KEY,
+                owner_id TEXT NOT NULL DEFAULT 'legacy',
                 goal TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'planned',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -84,6 +86,19 @@ class TaskPlanStore:
             )
             """
         )
+        columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(task_plans)")
+        }
+        if "owner_id" not in columns:
+            # Existing plans have no trustworthy owner; quarantine them instead
+            # of assigning them to whichever browser session arrives first.
+            connection.execute(
+                "ALTER TABLE task_plans ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'legacy'"
+            )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_task_plans_owner_id "
+            "ON task_plans(owner_id, created_at DESC)"
+        )
         connection.commit()
 
     @_synchronized
@@ -94,8 +109,8 @@ class TaskPlanStore:
         connection = self._connect()
         try:
             connection.execute(
-                "INSERT INTO task_plans (id, goal) VALUES (?, ?)",
-                (plan_id, plan.goal),
+                "INSERT INTO task_plans (id, owner_id, goal) VALUES (?, ?, ?)",
+                (plan_id, current_data_scope(), plan.goal),
             )
             for position, step in enumerate(plan.steps):
                 connection.execute(
@@ -129,9 +144,9 @@ class TaskPlanStore:
         plan = connection.execute(
             """
             SELECT id, goal, status, created_at, updated_at
-            FROM task_plans WHERE id = ?
+            FROM task_plans WHERE id = ? AND owner_id = ?
             """,
-            (plan_id,),
+            (plan_id, current_data_scope()),
         ).fetchone()
         if plan is None:
             return None
@@ -194,8 +209,9 @@ class TaskPlanStore:
             raise ValueError("limit must be an integer from 1 to 100.")
         connection = self._connect()
         rows = connection.execute(
-            "SELECT id FROM task_plans ORDER BY created_at DESC, id DESC LIMIT ?",
-            (limit,),
+            "SELECT id FROM task_plans WHERE owner_id = ? "
+            "ORDER BY created_at DESC, id DESC LIMIT ?",
+            (current_data_scope(), limit),
         ).fetchall()
         return [
             plan
@@ -216,12 +232,17 @@ class TaskPlanStore:
             """
             UPDATE task_steps SET approval_granted = 1
             WHERE plan_id = ? AND step_id = ?
+              AND EXISTS (
+                  SELECT 1 FROM task_plans
+                  WHERE id = ? AND owner_id = ?
+              )
             """,
-            (plan_id, step_id),
+            (plan_id, step_id, plan_id, current_data_scope()),
         )
         connection.execute(
-            "UPDATE task_plans SET updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-            (plan_id,),
+            "UPDATE task_plans SET updated_at = CURRENT_TIMESTAMP "
+            "WHERE id = ? AND owner_id = ?",
+            (plan_id, current_data_scope()),
         )
         connection.commit()
         result = self.get_plan(plan_id)
@@ -306,7 +327,8 @@ class TaskPlanStore:
         step_id: str,
     ) -> sqlite3.Row:
         plan_exists = connection.execute(
-            "SELECT 1 FROM task_plans WHERE id = ?", (plan_id,)
+            "SELECT 1 FROM task_plans WHERE id = ? AND owner_id = ?",
+            (plan_id, current_data_scope())
         ).fetchone()
         if plan_exists is None:
             raise KeyError(f"Unknown task plan: {plan_id}")
