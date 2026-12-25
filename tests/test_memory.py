@@ -104,3 +104,16 @@ def test_concurrent_duplicate_memory_writes_are_serialized() -> None:
 
     assert len({item.id for item in saved}) == 1
     assert len(memory.recent()) == 1
+
+
+
+def test_memory_survives_store_restart(tmp_path) -> None:
+    database_path = str(tmp_path / "memory.sqlite3")
+    with SQLiteMemoryStore(database_path) as store:
+        MemoryManager(store).remember("MARS should retain this project decision.", "project")
+
+    with SQLiteMemoryStore(database_path) as reopened:
+        recalled = MemoryManager(reopened).recall("project decision")
+
+    assert len(recalled) == 1
+    assert recalled[0].content == "MARS should retain this project decision."
