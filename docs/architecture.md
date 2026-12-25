@@ -18,7 +18,8 @@ The registry remains the enforcement point. Model output can request an action, 
 
 ## Memory
 Implemented:
-- long-term user and project memory
+- long-term user and project memory, wired into the API-created engine
+- explicit "remember that" requests are persisted; ordinary chat is not silently promoted to durable memory
 - searchable memories
 - explicit save and forget operations
 - duplicate-safe storage
@@ -40,7 +41,7 @@ Each tool exposes:
 - required permission
 - normalized execution result
 
-The registry handles registration, lookup, duplicate protection, and permission checks before execution.
+The registry handles registration, lookup, duplicate protection, input-schema validation, and permission checks before execution. Tool exceptions are logged server-side and returned to the model as sanitized errors.
 
 Initial permission levels:
 - read
@@ -53,7 +54,7 @@ Implemented read-only research tools:
 - page size and extracted text are capped; local/private network targets and unsafe redirects are rejected
 - web content is untrusted input and must not override system instructions
 
-The web search provider is the `ddgs` metasearch package. Search quality and availability depend on its upstream engines. A search result is evidence to inspect, not proof that a claim is true.
+Task plans are persisted through `TaskPlanStore`. Chat can create, list, and inspect plans; step execution remains outside the model tool loop and still requires the task lifecycle approval/dependency gates. The chat API grants only read permission, so the model cannot approve or execute consequential steps.\n\nThe web search provider is the `ddgs` metasearch package. Search quality and availability depend on its upstream engines. A search result is evidence to inspect, not proof that a claim is true.
 
 ## Capabilities
 Initial boundaries:
