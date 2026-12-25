@@ -140,3 +140,21 @@ def test_concurrent_task_plan_creates_share_store_safely() -> None:
 
         assert len({plan["id"] for plan in plans}) == 12
         assert len(store.list_plans(limit=20)) == 12
+
+def test_task_plan_isolation_between_signed_sessions() -> None:
+    from mars.session_scope import data_scope
+
+    with TaskPlanStore(":memory:") as store:
+        with data_scope("signed-session-a"):
+            created = store.create_plan(plan_arguments())
+            assert store.get_plan(created["id"]) is not None
+            assert len(store.list_plans()) == 1
+
+        with data_scope("signed-session-b"):
+            assert store.get_plan(created["id"]) is None
+            assert store.list_plans() == []
+            with pytest.raises(KeyError, match="Unknown task plan"):
+                store.start_step(created["id"], "draft")
+
+        with data_scope("signed-session-a"):
+            assert store.get_plan(created["id"]) is not None
