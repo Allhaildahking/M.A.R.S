@@ -12,8 +12,8 @@ from pathlib import Path
 from threading import RLock
 from typing import Any
 
-from .models import Memory
 from ..session_scope import current_data_scope
+from .models import Memory
 
 
 def _synchronized(method: Callable[..., Any]) -> Callable[..., Any]:
