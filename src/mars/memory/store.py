@@ -11,6 +11,8 @@ from pathlib import Path
 from threading import RLock
 from typing import Any, Callable
 
+from .models import Memory
+
 
 def _synchronized(method: Callable[..., Any]) -> Callable[..., Any]:
     """Serialize operations on the store's shared SQLite connection."""
@@ -20,8 +22,6 @@ def _synchronized(method: Callable[..., Any]) -> Callable[..., Any]:
             return method(self, *args, **kwargs)
 
     return wrapper
-
-from .models import Memory
 
 
 class SQLiteMemoryStore:
@@ -160,7 +160,7 @@ class SQLiteMemoryStore:
 
     @_synchronized
     def close(self) -> None:
-        """Close the dedicated in-memory connection, if one exists."""
+        """Close the shared SQLite connection, if one exists."""
         if self._connection is not None:
             self._connection.close()
             self._connection = None
