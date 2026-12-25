@@ -109,4 +109,5 @@ def test_tool_failures_do_not_leak_internal_exception_messages(caplog) -> None:
 
     assert result.success is False
     assert result.error == "Tool 'explode' failed due to an internal error."
-    assert "private database path must not leak" in caplog.text
+    assert "RuntimeError" in caplog.text
+    assert "private database path must not leak" not in caplog.text
