@@ -9,7 +9,9 @@ from fastapi.testclient import TestClient
 from mars.api import _build_mars, _build_tool_registry, create_app
 from mars.config import Settings
 from mars.core import Mars
+from mars.memory import MemoryManager, SQLiteMemoryStore
 from mars.providers import EchoProvider, OpenAICompatibleProvider
+from mars.session_scope import data_scope
 from mars.session_security import ChatRateLimiter, scoped_conversation_id
 
 api_module = importlib.import_module("mars.api")
@@ -346,3 +348,64 @@ def test_rate_limiter_reports_longest_active_cooldown() -> None:
 
     assert not allowed
     assert retry_after == 86400 - 10
+
+
+
+def test_default_engine_wires_persistent_memory_and_task_tools(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(
+        api_module,
+        "settings",
+        SimpleNamespace(
+            model_provider="groq",
+            model_api_key="test-provider-key",
+            model_base_url="https://api.groq.com/openai/v1",
+            model_name="openai/gpt-oss-20b",
+            model_timeout_seconds=45,
+            conversation_db_path=str(tmp_path / "conversations.sqlite3"),
+        ),
+    )
+
+    engine = _build_mars()
+
+    assert engine.memory is not None
+    assert engine.auto_remember is True
+    names = {spec.name for spec in engine.tools.list_specs()}
+    assert {"web_search", "web_fetch", "web_research", "create_task_plan",
+            "get_task_plan", "list_task_plans"} <= names
+
+def test_verified_api_sessions_scope_memory_even_with_same_conversation_id() -> None:
+    store = SQLiteMemoryStore(":memory:")
+    engine = Mars(
+        provider=EchoProvider(),
+        memory=MemoryManager(store),
+        auto_remember=True,
+    )
+    client = TestClient(
+        create_app(mars=engine, api_token="test-token", session_secret=SESSION_SECRET)
+    )
+
+    first_id = "a" * 64
+    second_id = "b" * 64
+    first = client.post(
+        "/v1/chat",
+        json={
+            "message": "Remember that the private project codename is Cedar.",
+            "conversation_id": "shared-browser-id",
+        },
+        headers=auth_headers(first_id),
+    )
+    second = client.post(
+        "/v1/chat",
+        json={
+            "message": "What is my private project codename?",
+            "conversation_id": "shared-browser-id",
+        },
+        headers=auth_headers(second_id),
+    )
+
+    assert first.status_code == second.status_code == 200
+    with data_scope(first_id):
+        assert len(store.search("Cedar")) == 1
+    with data_scope(second_id):
+        assert store.search("Cedar") == []
+

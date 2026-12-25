@@ -129,14 +129,16 @@ def validate_task_plan(arguments: dict[str, Any]) -> TaskPlan:
 
 @dataclass(frozen=True)
 class CreateTaskPlanTool:
-    """Validate and format a proposed plan without executing or storing it."""
+    """Validate a plan and optionally persist it without executing its steps."""
+
+    store: Any | None = None
 
     @property
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name="create_task_plan",
             description=(
-                "Validate a proposed task plan with dependencies. This only drafts a plan; "
+                "Validate and save a task plan with dependencies. Saving records the plan only; "
                 "it does not execute steps, modify files, or perform external actions."
             ),
             permission=ToolPermission.READ,
@@ -173,9 +175,69 @@ class CreateTaskPlanTool:
             plan = validate_task_plan(arguments)
         except ValueError as error:
             return ToolResult(success=False, error=str(error))
-        return ToolResult(success=True, output=plan.as_dict())
+        output = self.store.create_plan(arguments) if self.store is not None else plan.as_dict()
+        return ToolResult(success=True, output=output)
 
 
-def register_planning_tools(registry: Any) -> None:
-    """Register non-executing planning capabilities with a tool registry."""
-    registry.register(CreateTaskPlanTool())
+@dataclass(frozen=True)
+class GetTaskPlanTool:
+    """Read one persisted task plan."""
+
+    store: Any
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name="get_task_plan",
+            description="Retrieve a saved task plan by its exact plan ID and inspect step status.",
+            permission=ToolPermission.READ,
+            input_schema={
+                "type": "object",
+                "properties": {"plan_id": {"type": "string", "minLength": 1}},
+                "required": ["plan_id"],
+            },
+        )
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        plan_id = arguments.get("plan_id")
+        if not isinstance(plan_id, str) or not plan_id.strip():
+            return ToolResult(success=False, error="plan_id must be a non-empty string.")
+        plan = self.store.get_plan(plan_id.strip())
+        if plan is None:
+            return ToolResult(success=False, error="Task plan not found.")
+        return ToolResult(success=True, output=plan)
+
+
+@dataclass(frozen=True)
+class ListTaskPlansTool:
+    """List recent persisted task plans."""
+
+    store: Any
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name="list_task_plans",
+            description="List recent saved task plans and their current statuses.",
+            permission=ToolPermission.READ,
+            input_schema={
+                "type": "object",
+                "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 100}},
+            },
+        )
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        limit = arguments.get("limit", 20)
+        try:
+            plans = self.store.list_plans(limit=limit)
+        except (TypeError, ValueError) as error:
+            return ToolResult(success=False, error=str(error))
+        return ToolResult(success=True, output=plans)
+
+
+def register_planning_tools(registry: Any, *, task_store: Any | None = None) -> None:
+    """Register non-executing planning and, when supplied, persisted task readers."""
+    registry.register(CreateTaskPlanTool(store=task_store))
+    if task_store is not None:
+        registry.register(GetTaskPlanTool(store=task_store))
+        registry.register(ListTaskPlansTool(store=task_store))

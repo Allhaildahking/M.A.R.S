@@ -9,11 +9,25 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Callable
+from functools import wraps
 from pathlib import Path
+from threading import RLock
 from typing import Any
 from uuid import uuid4
 
+from ..session_scope import current_data_scope
 from .planning import validate_task_plan
+
+
+def _synchronized(method: Callable[..., Any]) -> Callable[..., Any]:
+    """Serialize task lifecycle operations on the shared SQLite connection."""
+    @wraps(method)
+    def wrapper(self: TaskPlanStore, *args: Any, **kwargs: Any) -> Any:
+        with self._lock:
+            return method(self, *args, **kwargs)
+
+    return wrapper
 
 
 class TaskPlanStore:
@@ -21,21 +35,26 @@ class TaskPlanStore:
 
     def __init__(self, database_path: str = "data/mars_tasks.db") -> None:
         self.database_path = database_path
-        self._connection: sqlite3.Connection | None = None
-        if database_path == ":memory:":
-            self._connection = sqlite3.connect(database_path)
-            self._connection.row_factory = sqlite3.Row
-        else:
+        self._lock = RLock()
+        if database_path != ":memory:":
             Path(database_path).parent.mkdir(parents=True, exist_ok=True)
+        self._connection: sqlite3.Connection | None = sqlite3.connect(
+            database_path,
+            check_same_thread=False,
+        )
+        self._connection.row_factory = sqlite3.Row
+        self._connection.execute("PRAGMA foreign_keys = ON")
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
-        if self._connection is not None:
-            return self._connection
-        connection = sqlite3.connect(self.database_path)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON")
-        return connection
+        if self._connection is None:
+            self._connection = sqlite3.connect(
+                self.database_path,
+                check_same_thread=False,
+            )
+            self._connection.row_factory = sqlite3.Row
+            self._connection.execute("PRAGMA foreign_keys = ON")
+        return self._connection
 
     def _initialize(self) -> None:
         connection = self._connect()
@@ -43,6 +62,7 @@ class TaskPlanStore:
             """
             CREATE TABLE IF NOT EXISTS task_plans (
                 id TEXT PRIMARY KEY,
+                owner_id TEXT NOT NULL DEFAULT 'legacy',
                 goal TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'planned',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -66,8 +86,22 @@ class TaskPlanStore:
             )
             """
         )
+        columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(task_plans)")
+        }
+        if "owner_id" not in columns:
+            # Existing plans have no trustworthy owner; quarantine them instead
+            # of assigning them to whichever browser session arrives first.
+            connection.execute(
+                "ALTER TABLE task_plans ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'legacy'"
+            )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_task_plans_owner_id "
+            "ON task_plans(owner_id, created_at DESC)"
+        )
         connection.commit()
 
+    @_synchronized
     def create_plan(self, arguments: dict[str, Any]) -> dict[str, Any]:
         """Validate and persist a plan. No step is executed or started."""
         plan = validate_task_plan(arguments)
@@ -75,8 +109,8 @@ class TaskPlanStore:
         connection = self._connect()
         try:
             connection.execute(
-                "INSERT INTO task_plans (id, goal) VALUES (?, ?)",
-                (plan_id, plan.goal),
+                "INSERT INTO task_plans (id, owner_id, goal) VALUES (?, ?, ?)",
+                (plan_id, current_data_scope(), plan.goal),
             )
             for position, step in enumerate(plan.steps):
                 connection.execute(
@@ -104,14 +138,15 @@ class TaskPlanStore:
         assert result is not None
         return result
 
+    @_synchronized
     def get_plan(self, plan_id: str) -> dict[str, Any] | None:
         connection = self._connect()
         plan = connection.execute(
             """
             SELECT id, goal, status, created_at, updated_at
-            FROM task_plans WHERE id = ?
+            FROM task_plans WHERE id = ? AND owner_id = ?
             """,
-            (plan_id,),
+            (plan_id, current_data_scope()),
         ).fetchone()
         if plan is None:
             return None
@@ -168,13 +203,15 @@ class TaskPlanStore:
             "steps": steps,
         }
 
+    @_synchronized
     def list_plans(self, limit: int = 20) -> list[dict[str, Any]]:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
             raise ValueError("limit must be an integer from 1 to 100.")
         connection = self._connect()
         rows = connection.execute(
-            "SELECT id FROM task_plans ORDER BY created_at DESC, id DESC LIMIT ?",
-            (limit,),
+            "SELECT id FROM task_plans WHERE owner_id = ? "
+            "ORDER BY created_at DESC, id DESC LIMIT ?",
+            (current_data_scope(), limit),
         ).fetchall()
         return [
             plan
@@ -182,6 +219,7 @@ class TaskPlanStore:
             if (plan := self.get_plan(row["id"])) is not None
         ]
 
+    @_synchronized
     def approve_step(self, plan_id: str, step_id: str) -> dict[str, Any]:
         """Record explicit approval; this does not start or execute the step."""
         connection = self._connect()
@@ -194,18 +232,24 @@ class TaskPlanStore:
             """
             UPDATE task_steps SET approval_granted = 1
             WHERE plan_id = ? AND step_id = ?
+              AND EXISTS (
+                  SELECT 1 FROM task_plans
+                  WHERE id = ? AND owner_id = ?
+              )
             """,
-            (plan_id, step_id),
+            (plan_id, step_id, plan_id, current_data_scope()),
         )
         connection.execute(
-            "UPDATE task_plans SET updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-            (plan_id,),
+            "UPDATE task_plans SET updated_at = CURRENT_TIMESTAMP "
+            "WHERE id = ? AND owner_id = ?",
+            (plan_id, current_data_scope()),
         )
         connection.commit()
         result = self.get_plan(plan_id)
         assert result is not None
         return result
 
+    @_synchronized
     def start_step(self, plan_id: str, step_id: str) -> dict[str, Any]:
         """Mark a ready step in progress, enforcing dependencies and approval."""
         connection = self._connect()
@@ -242,6 +286,7 @@ class TaskPlanStore:
         assert result is not None
         return result
 
+    @_synchronized
     def complete_step(self, plan_id: str, step_id: str) -> dict[str, Any]:
         """Mark a started step complete; this method performs no external action."""
         connection = self._connect()
@@ -282,7 +327,8 @@ class TaskPlanStore:
         step_id: str,
     ) -> sqlite3.Row:
         plan_exists = connection.execute(
-            "SELECT 1 FROM task_plans WHERE id = ?", (plan_id,)
+            "SELECT 1 FROM task_plans WHERE id = ? AND owner_id = ?",
+            (plan_id, current_data_scope())
         ).fetchone()
         if plan_exists is None:
             raise KeyError(f"Unknown task plan: {plan_id}")
@@ -297,6 +343,7 @@ class TaskPlanStore:
             raise KeyError(f"Unknown step '{step_id}' in plan '{plan_id}'.")
         return row
 
+    @_synchronized
     def close(self) -> None:
         """Close the dedicated in-memory database connection, if present."""
         if self._connection is not None:

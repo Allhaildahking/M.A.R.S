@@ -17,9 +17,12 @@ from pydantic import BaseModel, Field, field_validator
 from .config import settings
 from .conversation import SQLiteConversationStore
 from .core import Mars, Message
+from .memory import MemoryManager, SQLiteMemoryStore
 from .providers import GeminiProvider, OpenAICompatibleProvider
+from .session_scope import data_scope
 from .session_security import ChatRateLimiter, scoped_conversation_id, verify_session_token
 from .tools import (
+    TaskPlanStore,
     ToolPermission,
     ToolRegistry,
     register_planning_tools,
@@ -60,11 +63,11 @@ class HealthResponse(BaseModel):
     service: str
 
 
-def _build_tool_registry() -> ToolRegistry:
+def _build_tool_registry(*, task_store: TaskPlanStore | None = None) -> ToolRegistry:
     """Build the default capability registry shared by web and voice interfaces."""
     registry = ToolRegistry()
     register_web_research_tools(registry)
-    register_planning_tools(registry)
+    register_planning_tools(registry, task_store=task_store)
     return registry
 
 
@@ -96,9 +99,15 @@ def _build_mars() -> Mars:
         if settings.conversation_db_path
         else None
     )
+    # Memory and task state use separate SQLite stores so they can evolve without
+    # changing the existing chat/session API contract.
+    memory = MemoryManager(SQLiteMemoryStore())
+    task_store = TaskPlanStore()
     return Mars(
         provider=provider,
-        tools=_build_tool_registry(),
+        memory=memory,
+        auto_remember=True,
+        tools=_build_tool_registry(task_store=task_store),
         conversation_store=conversation_store,
     )
 
@@ -197,12 +206,15 @@ def create_app(
                 if not conversation.messages and payload.history:
                     for item in payload.history:
                         conversation.add(Message(role=item.role, content=item.content))
-            answer = engine.respond(
-                payload.message,
-                conversation_id=scoped_id,
-                allowed_permissions={ToolPermission.READ},
-                extra_system_instructions=mode_instruction,
-            )
+            # The signed session identity, not the browser-supplied conversation ID,
+            # owns all memory and task records created during this request.
+            with data_scope(session_id):
+                answer = engine.respond(
+                    payload.message,
+                    conversation_id=scoped_id,
+                    allowed_permissions={ToolPermission.READ},
+                    extra_system_instructions=mode_instruction,
+                )
         except HTTPException:
             raise
         except Exception as exc:

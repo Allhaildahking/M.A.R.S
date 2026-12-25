@@ -86,3 +86,50 @@ def test_explicit_memory_is_saved() -> None:
     assert saved is not None
     assert saved.content == "MARS should use Trade-Oracle for trading."
     assert saved.category == "explicit"
+
+
+
+def test_concurrent_duplicate_memory_writes_are_serialized() -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    memory = MemoryManager(SQLiteMemoryStore(":memory:"))
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        saved = list(
+            executor.map(
+                lambda _: memory.remember("MARS should keep this preference.", "preference"),
+                range(24),
+            )
+        )
+
+    assert len({item.id for item in saved}) == 1
+    assert len(memory.recent()) == 1
+
+
+
+def test_memory_survives_store_restart(tmp_path) -> None:
+    database_path = str(tmp_path / "memory.sqlite3")
+    with SQLiteMemoryStore(database_path) as store:
+        MemoryManager(store).remember("MARS should retain this project decision.", "project")
+
+    with SQLiteMemoryStore(database_path) as reopened:
+        recalled = MemoryManager(reopened).recall("project decision")
+
+    assert len(recalled) == 1
+    assert recalled[0].content == "MARS should retain this project decision."
+
+def test_memory_isolation_between_signed_sessions() -> None:
+    from mars.session_scope import data_scope
+
+    store = SQLiteMemoryStore(":memory:")
+    with data_scope("signed-session-a"):
+        saved = store.add("private project detail", "project")
+        assert store.search("private project detail") == [saved]
+
+    with data_scope("signed-session-b"):
+        assert store.search("private project detail") == []
+        assert store.list_recent() == []
+        assert store.delete(saved.id) is False
+
+    with data_scope("signed-session-a"):
+        assert store.search("private project detail") == [saved]

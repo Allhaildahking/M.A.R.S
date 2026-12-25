@@ -65,3 +65,49 @@ def test_authorized_tool_executes() -> None:
         allowed_permissions={ToolPermission.READ},
     )
     assert result == ToolResult(success=True, output="hello")
+
+
+
+def test_tool_arguments_are_validated_before_execution() -> None:
+    registry = ToolRegistry()
+    registry.register(EchoTool())
+
+    result = registry.execute(
+        "echo",
+        {"text": 123},
+        allowed_permissions={ToolPermission.READ},
+    )
+
+    assert result.success is False
+    assert "arguments.text must be string" in (result.error or "")
+
+
+@dataclass
+class ExplodingTool:
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name="explode",
+            description="Raises an internal exception.",
+            permission=ToolPermission.READ,
+            input_schema={"type": "object"},
+        )
+
+    def execute(self, arguments: dict[str, object]) -> ToolResult:
+        raise RuntimeError("private database path must not leak")
+
+
+def test_tool_failures_do_not_leak_internal_exception_messages(caplog) -> None:
+    registry = ToolRegistry()
+    registry.register(ExplodingTool())
+
+    result = registry.execute(
+        "explode",
+        {},
+        allowed_permissions={ToolPermission.READ},
+    )
+
+    assert result.success is False
+    assert result.error == "Tool 'explode' failed due to an internal error."
+    assert "RuntimeError" in caplog.text
+    assert "private database path must not leak" not in caplog.text
