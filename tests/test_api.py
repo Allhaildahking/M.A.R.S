@@ -346,3 +346,27 @@ def test_rate_limiter_reports_longest_active_cooldown() -> None:
 
     assert not allowed
     assert retry_after == 86400 - 10
+
+
+
+def test_default_engine_wires_persistent_memory_and_task_tools(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(
+        api_module,
+        "settings",
+        SimpleNamespace(
+            model_provider="groq",
+            model_api_key="test-provider-key",
+            model_base_url="https://api.groq.com/openai/v1",
+            model_name="openai/gpt-oss-20b",
+            model_timeout_seconds=45,
+            conversation_db_path=str(tmp_path / "conversations.sqlite3"),
+        ),
+    )
+
+    engine = _build_mars()
+
+    assert engine.memory is not None
+    assert engine.auto_remember is True
+    names = {spec.name for spec in engine.tools.list_specs()}
+    assert {"web_search", "web_fetch", "web_research", "create_task_plan",
+            "get_task_plan", "list_task_plans"} <= names
