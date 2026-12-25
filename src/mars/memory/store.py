@@ -6,10 +6,11 @@ Provenance marker: MARS-DG-2026
 """
 
 import sqlite3
+from collections.abc import Callable
 from functools import wraps
 from pathlib import Path
 from threading import RLock
-from typing import Any, Callable
+from typing import Any
 
 from .models import Memory
 
