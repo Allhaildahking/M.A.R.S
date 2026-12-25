@@ -18,12 +18,14 @@ from .config import settings
 from .conversation import SQLiteConversationStore
 from .core import Mars, Message
 from .providers import GeminiProvider, OpenAICompatibleProvider
+from .memory import MemoryManager, SQLiteMemoryStore
 from .session_security import ChatRateLimiter, scoped_conversation_id, verify_session_token
 from .tools import (
     ToolPermission,
     ToolRegistry,
     register_planning_tools,
     register_web_research_tools,
+    TaskPlanStore,
 )
 from .voice import build_voice_router
 from .voice_status import build_voice_status_router
@@ -60,11 +62,11 @@ class HealthResponse(BaseModel):
     service: str
 
 
-def _build_tool_registry() -> ToolRegistry:
+def _build_tool_registry(*, task_store: TaskPlanStore | None = None) -> ToolRegistry:
     """Build the default capability registry shared by web and voice interfaces."""
     registry = ToolRegistry()
     register_web_research_tools(registry)
-    register_planning_tools(registry)
+    register_planning_tools(registry, task_store=task_store)
     return registry
 
 
@@ -96,9 +98,15 @@ def _build_mars() -> Mars:
         if settings.conversation_db_path
         else None
     )
+    # Memory and task state use separate SQLite stores so they can evolve without
+    # changing the existing chat/session API contract.
+    memory = MemoryManager(SQLiteMemoryStore())
+    task_store = TaskPlanStore()
     return Mars(
         provider=provider,
-        tools=_build_tool_registry(),
+        memory=memory,
+        auto_remember=True,
+        tools=_build_tool_registry(task_store=task_store),
         conversation_store=conversation_store,
     )
 
