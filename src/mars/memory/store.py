@@ -6,7 +6,20 @@ Provenance marker: MARS-DG-2026
 """
 
 import sqlite3
+from functools import wraps
 from pathlib import Path
+from threading import RLock
+from typing import Any, Callable
+
+
+def _synchronized(method: Callable[..., Any]) -> Callable[..., Any]:
+    """Serialize operations on the store's shared SQLite connection."""
+    @wraps(method)
+    def wrapper(self: "SQLiteMemoryStore", *args: Any, **kwargs: Any) -> Any:
+        with self._lock:
+            return method(self, *args, **kwargs)
+
+    return wrapper
 
 from .models import Memory
 
@@ -16,23 +29,24 @@ class SQLiteMemoryStore:
 
     def __init__(self, database_path: str = "data/mars.db") -> None:
         self.database_path = database_path
-        self._connection: sqlite3.Connection | None = None
-
-        if database_path == ":memory:":
-            self._connection = sqlite3.connect(database_path)
-            self._connection.row_factory = sqlite3.Row
-        else:
+        self._lock = RLock()
+        if database_path != ":memory:":
             Path(database_path).parent.mkdir(parents=True, exist_ok=True)
-
+        self._connection: sqlite3.Connection | None = sqlite3.connect(
+            database_path,
+            check_same_thread=False,
+        )
+        self._connection.row_factory = sqlite3.Row
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
-        if self._connection is not None:
-            return self._connection
-
-        connection = sqlite3.connect(self.database_path)
-        connection.row_factory = sqlite3.Row
-        return connection
+        if self._connection is None:
+            self._connection = sqlite3.connect(
+                self.database_path,
+                check_same_thread=False,
+            )
+            self._connection.row_factory = sqlite3.Row
+        return self._connection
 
     def _initialize(self) -> None:
         connection = self._connect()
@@ -48,6 +62,7 @@ class SQLiteMemoryStore:
         )
         connection.commit()
 
+    @_synchronized
     def add(self, content: str, category: str = "general") -> Memory:
         content = content.strip()
         if not content:
@@ -80,6 +95,7 @@ class SQLiteMemoryStore:
 
         return Memory(id=memory_id, content=content, category=category)
 
+    @_synchronized
     def search(self, query: str, limit: int = 5) -> list[Memory]:
         query = query.strip()
         if not query:
@@ -109,6 +125,7 @@ class SQLiteMemoryStore:
             for row in rows
         ]
 
+    @_synchronized
     def list_recent(self, limit: int = 20) -> list[Memory]:
         connection = self._connect()
         rows = connection.execute(
@@ -126,12 +143,14 @@ class SQLiteMemoryStore:
             for row in rows
         ]
 
+    @_synchronized
     def delete(self, memory_id: int) -> bool:
         connection = self._connect()
         cursor = connection.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
         connection.commit()
         return cursor.rowcount > 0
 
+    @_synchronized
     def delete_matching(self, query: str) -> list[Memory]:
         matches = self.search(query, limit=100)
         for memory in matches:
@@ -139,6 +158,7 @@ class SQLiteMemoryStore:
                 self.delete(memory.id)
         return matches
 
+    @_synchronized
     def close(self) -> None:
         """Close the dedicated in-memory connection, if one exists."""
         if self._connection is not None:
