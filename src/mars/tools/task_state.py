@@ -22,7 +22,7 @@ from .planning import validate_task_plan
 def _synchronized(method: Callable[..., Any]) -> Callable[..., Any]:
     """Serialize task lifecycle operations on the shared SQLite connection."""
     @wraps(method)
-    def wrapper(self: "TaskPlanStore", *args: Any, **kwargs: Any) -> Any:
+    def wrapper(self: TaskPlanStore, *args: Any, **kwargs: Any) -> Any:
         with self._lock:
             return method(self, *args, **kwargs)
 
