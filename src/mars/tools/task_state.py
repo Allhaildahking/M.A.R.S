@@ -16,8 +16,8 @@ from threading import RLock
 from typing import Any
 from uuid import uuid4
 
-from .planning import validate_task_plan
 from ..session_scope import current_data_scope
+from .planning import validate_task_plan
 
 
 def _synchronized(method: Callable[..., Any]) -> Callable[..., Any]:
