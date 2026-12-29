@@ -122,6 +122,9 @@ def test_web_research_tools_register_as_read_only() -> None:
     assert specs["web_search"].permission == ToolPermission.READ
     assert specs["web_fetch"].permission == ToolPermission.READ
     assert specs["web_research"].permission == ToolPermission.READ
+    assert "Required tool for current events" in specs["web_research"].description
+    assert "original transcripts" in specs["web_research"].description
+    assert "use web_research" in specs["web_search"].description
 
 
 def test_web_search_requires_read_permission_through_registry() -> None:
@@ -298,3 +301,29 @@ def test_https_connection_pins_ip_and_preserves_original_tls_hostname(monkeypatc
 
     assert connected == [resolved]
     assert server_names == ["example.com"]
+
+
+def test_default_search_uses_resilient_backend_chain(monkeypatch) -> None:
+    import sys
+    from types import SimpleNamespace
+
+    calls = {}
+
+    class FakeDDGS:
+        def __init__(self, *, timeout):
+            calls["timeout"] = timeout
+
+        def text(self, query, **kwargs):
+            calls["query"] = query
+            calls.update(kwargs)
+            return [{"title": "Result", "href": "https://example.com", "body": "Snippet"}]
+
+    monkeypatch.setitem(sys.modules, "ddgs", SimpleNamespace(DDGS=FakeDDGS))
+
+    results = WebSearchTool._default_search("test query", 4)
+
+    assert results[0]["title"] == "Result"
+    assert calls["timeout"] == 12
+    assert calls["query"] == "test query"
+    assert calls["max_results"] == 4
+    assert calls["backend"] == "brave, yahoo, startpage, duckduckgo"

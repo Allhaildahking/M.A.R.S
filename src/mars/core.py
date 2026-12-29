@@ -10,6 +10,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Protocol
 
 from .conversation import ConversationStore
@@ -98,7 +99,18 @@ class Mars:
         extra_system_instructions: str | None = None,
     ) -> list[Message]:
         compacted_history = self._compact_history(history or [])
-        messages = [Message(role="system", content=MARS_SYSTEM_INSTRUCTIONS)]
+        messages = [
+            Message(role="system", content=MARS_SYSTEM_INSTRUCTIONS),
+            Message(
+                role="system",
+                content=(
+                    "Current date (UTC): "
+                    f"{datetime.now(UTC).date().isoformat()}. "
+                    "Use this date to resolve relative dates such as today and yesterday. "
+                    "If the user's local timezone is explicitly provided, prefer it."
+                ),
+            ),
+        ]
         messages.extend(compacted_history)
         if extra_system_instructions:
             messages.append(Message(role="system", content=extra_system_instructions))
@@ -163,11 +175,24 @@ class Mars:
             }
             for spec in self.tools.list_specs()
         ]
+        research_evidence: list[str] = []
         for _ in range(self.max_tool_rounds):
             turn: ModelTurn = generate_turn(messages, tool_specs)
             if not turn.tool_calls:
                 if conversation is not None:
                     conversation.add(Message(role="user", content=message))
+                    if research_evidence:
+                        conversation.add(
+                            Message(
+                                role="assistant",
+                                content=(
+                                    "Research evidence retained from the previous tool calls "
+                                    "(use this evidence for follow-up questions; do not fetch "
+                                    "the same pages again unless newer information is requested):\n"
+                                    + "\n".join(research_evidence)
+                                ),
+                            )
+                        )
                     conversation.add(Message(role="assistant", content=turn.text))
                 return turn.text
             messages.append(
@@ -183,10 +208,11 @@ class Mars:
                     call.arguments,
                     allowed_permissions=allowed_permissions,
                 )
+                formatted_result = self._format_tool_result(call, result)
                 messages.append(
                     Message(
                         role="tool",
-                        content=self._format_tool_result(call, result),
+                        content=formatted_result,
                         tool_name=call.name,
                         tool_call_id=call.call_id,
                         tool_response=(
@@ -196,6 +222,11 @@ class Mars:
                         ),
                     )
                 )
+                if result.success and call.name in {"web_research", "web_fetch"}:
+                    evidence = json.dumps(result.output, ensure_ascii=False, default=str)
+                    research_evidence.append(
+                        f"Tool: {call.name}\n{evidence[:12000]}"
+                    )
         if conversation is not None:
             conversation.add(Message(role="user", content=message))
             conversation.add(

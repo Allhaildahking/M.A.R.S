@@ -285,7 +285,7 @@ class GeminiProvider:
                 contents.append(message.provider_content)
             elif message.role == "tool" and message.tool_name:
                 contents.append(types.Content(
-                    role="tool",
+                    role="user",
                     parts=[types.Part(function_response=types.FunctionResponse(
                         name=message.tool_name,
                         response=message.tool_response or {"output": message.content},
