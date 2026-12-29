@@ -32,6 +32,12 @@
       }
     },
     {
+      "source": "/api/status",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
       "source": "/api/(.*)",
       "destination": {
         "service": "app"
