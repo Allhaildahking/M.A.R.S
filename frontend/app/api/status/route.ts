@@ -4,7 +4,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const configuredUrl = process.env.MARS_API_URL;
+  const configuredUrl = process.env.MARS_API_URL || process.env.MARS_BACKEND_INTERNAL_URL;
   if (!configuredUrl) {
     return NextResponse.json({ status: "unavailable", service: "mars-api" }, { status: 503 });
   }
